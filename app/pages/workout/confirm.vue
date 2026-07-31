@@ -1,0 +1,245 @@
+<template>
+  <div class="screen active">
+    <div class="topbar-row">
+      <button class="btn-icon" @click="navigateTo('/workout')">
+        <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/></svg>
+      </button>
+      <h2 class="title">Confirm Detection</h2>
+    </div>
+
+    <div class="scroll pad scroll-pad" style="padding-top:16px">
+      <div class="photo-preview">
+        <img v-if="pending?.photo" :src="pending.photo" alt="Captured">
+      </div>
+
+      <div class="detect-card">
+        <p class="label" style="margin-bottom:4px">Detected Exercise</p>
+        <div class="row">
+          <p class="val">{{ pending?.name || '—' }}</p>
+          <button class="text-link" type="button" @click="editName">Edit</button>
+        </div>
+      </div>
+
+      <div v-if="needsWeightPhoto" class="warn-card">
+        <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
+        <div>
+          <p class="warn-title">Weight not detected</p>
+          <p class="warn-sub">Take a photo showing the weight plates or stack</p>
+          <button class="btn-warn" @click="navigateTo('/workout/camera?mode=weight')">Take Weight Photo</button>
+        </div>
+      </div>
+
+      <div v-else-if="pending?.hasWeight !== false" class="detect-card">
+        <p class="label" style="margin-bottom:4px">Detected Weight</p>
+        <div class="row" style="gap:12px;align-items:center">
+          <p class="val">{{ pending?.weight ?? 0 }}</p>
+          <div class="unit-toggle" role="group" aria-label="Weight unit">
+            <button type="button" :class="{ active: pending?.weightUnit === 'kg' }" @click="setUnit('kg')">kg</button>
+            <button type="button" :class="{ active: pending?.weightUnit === 'lb' }" @click="setUnit('lb')">lb</button>
+          </div>
+          <button class="text-link" type="button" @click="editWeight">Edit</button>
+        </div>
+      </div>
+
+      <div v-if="hint" class="hint-card">
+        <p class="hint-title">Last time you did this</p>
+        <div class="hint-stats">
+          <div><span class="hlbl">Weight</span><span class="hval">{{ formatWeight(hint.weight, hint.weightUnit) }}</span></div>
+          <div><span class="hlbl">Sets</span><span class="hval">{{ hint.sets }}</span></div>
+          <div><span class="hlbl">Reps</span><span class="hval">{{ hint.reps.join(', ') }}</span></div>
+        </div>
+      </div>
+
+      <div v-if="canLogSets">
+        <p class="sets-title">Log Your Sets</p>
+        <div v-for="(set, i) in sets" :key="i" class="set-row">
+          <span class="set-num">Set {{ i + 1 }}</span>
+          <div class="set-input">
+            <label>Reps</label>
+            <input v-model.number="set.reps" type="number" min="1" max="99">
+          </div>
+          <button class="set-del" type="button" @click="sets.splice(i, 1)">
+            <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+          </button>
+        </div>
+        <button class="add-set" type="button" @click="sets.push({ reps: hint?.reps[sets.length] || 10, sortOrder: sets.length })">
+          <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
+          Add Set
+        </button>
+      </div>
+    </div>
+
+    <div class="sticky-foot">
+      <button class="btn btn-brand" :disabled="!canConfirm" @click="confirm">
+        {{ needsWeightPhoto ? 'Take Weight Photo First' : 'Confirm & Log Sets' }}
+      </button>
+    </div>
+
+    <ExercisePicker
+      :open="pickerOpen"
+      :initial-query="pickerQuery"
+      @close="pickerOpen = false"
+      @select="onPickName"
+    />
+  </div>
+</template>
+
+<script setup lang="ts">
+import type { LastExerciseHint, WorkoutSet } from '#shared/types'
+import { formatWeight, normalizeWeightUnit, type WeightUnit } from '#shared/units'
+
+type Pending = {
+  photo: string
+  name: string
+  weight: number | null
+  weightUnit: WeightUnit | null
+  hasWeight: boolean
+  confidence?: number
+  provider?: string
+}
+
+const { toast } = useToast()
+const { addExercise, load } = useActiveWorkout()
+
+const pending = ref<Pending | null>(null)
+const hint = ref<LastExerciseHint | null>(null)
+const sets = ref<WorkoutSet[]>([])
+const pickerOpen = ref(false)
+const pickerQuery = ref('')
+
+const needsWeightPhoto = computed(
+  () => Boolean(pending.value?.hasWeight) && pending.value?.weight === null
+)
+const canLogSets = computed(() => pending.value && !needsWeightPhoto.value)
+const canConfirm = computed(() => canLogSets.value && sets.value.some((s) => s.reps > 0))
+
+function isUnknownName(name: string) {
+  return !name || name.trim().toLowerCase() === 'unknown exercise'
+}
+
+onMounted(async () => {
+  if (!load()) {
+    await navigateTo('/')
+    return
+  }
+  const raw = sessionStorage.getItem('gt_pending_exercise')
+  if (!raw) {
+    await navigateTo('/workout')
+    return
+  }
+  const parsed = JSON.parse(raw) as Pending
+  if (!parsed.hasWeight) {
+    parsed.weight = 0
+    parsed.weightUnit = 'kg'
+  } else if (parsed.weight !== null) {
+    parsed.weightUnit = normalizeWeightUnit(parsed.weightUnit, 'kg')
+  }
+  pending.value = parsed
+
+  if (isUnknownName(parsed.name)) {
+    pickerQuery.value = ''
+    pickerOpen.value = true
+  }
+
+  const repsHint = [10, 10, 10]
+  try {
+    const data = await $fetch<{ hint: LastExerciseHint | null }>('/api/workouts/hint', {
+      query: { name: pending.value.name }
+    })
+    hint.value = data.hint
+    if (data.hint?.reps?.length) {
+      sets.value = data.hint.reps.map((r, i) => ({ reps: r, sortOrder: i }))
+      return
+    }
+  } catch {
+    // ignore
+  }
+  sets.value = repsHint.map((r, i) => ({ reps: r, sortOrder: i }))
+})
+
+function persistPending() {
+  if (pending.value) sessionStorage.setItem('gt_pending_exercise', JSON.stringify(pending.value))
+}
+
+function editName() {
+  const name = pending.value?.name || ''
+  pickerQuery.value = isUnknownName(name) ? '' : name
+  pickerOpen.value = true
+}
+
+async function onPickName(name: string) {
+  if (!pending.value) return
+  pending.value.name = name
+  persistPending()
+  try {
+    const data = await $fetch<{ hint: LastExerciseHint | null }>('/api/workouts/hint', {
+      query: { name }
+    })
+    hint.value = data.hint
+    if (data.hint?.reps?.length) {
+      sets.value = data.hint.reps.map((r, i) => ({ reps: r, sortOrder: i }))
+    }
+  } catch {
+    // keep current sets
+  }
+}
+
+function setUnit(unit: WeightUnit) {
+  if (!pending.value) return
+  pending.value.weightUnit = unit
+  persistPending()
+}
+
+function editWeight() {
+  const next = prompt('Weight', String(pending.value?.weight ?? 0))
+  if (next !== null && pending.value && !Number.isNaN(Number(next))) {
+    pending.value.weight = Number(next)
+    if (!pending.value.weightUnit) pending.value.weightUnit = 'kg'
+    persistPending()
+  }
+}
+
+function confirm() {
+  if (!pending.value || needsWeightPhoto.value) {
+    navigateTo('/workout/camera?mode=weight')
+    return
+  }
+  const validSets = sets.value.filter((s) => s.reps > 0)
+  if (!validSets.length) {
+    toast('Add at least one set')
+    return
+  }
+  addExercise({
+    name: pending.value.name,
+    weight: pending.value.weight ?? 0,
+    weightUnit: normalizeWeightUnit(pending.value.weightUnit, 'kg'),
+    photoUrl: pending.value.photo,
+    sortOrder: 0,
+    sets: validSets.map((s, i) => ({ reps: s.reps, sortOrder: i }))
+  })
+  sessionStorage.removeItem('gt_pending_exercise')
+  toast('Exercise logged!')
+  navigateTo('/workout')
+}
+</script>
+
+<style scoped>
+.unit-toggle {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+.unit-toggle button {
+  padding: 6px 10px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--muted);
+  background: var(--bg2);
+}
+.unit-toggle button.active {
+  background: rgba(16, 185, 129, 0.18);
+  color: var(--brand2);
+}
+</style>

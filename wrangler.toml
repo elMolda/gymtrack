@@ -1,0 +1,10 @@
+name = "gymtrack"
+compatibility_date = "2025-07-22"
+compatibility_flags = ["nodejs_compat", "nodejs_als"]
+
+pages_build_output_dir = "dist"
+
+# Plaintext vars only (committed). Secrets must NOT go here —
+# use Dashboard "Secrets (encrypted)" or `wrangler pages secret put`.
+# [vars]
+# BETTER_AUTH_URL = "https://gymtrack.example.com"

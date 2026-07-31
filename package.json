@@ -1,0 +1,36 @@
+{
+  "name": "gymtrack",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "dev": "nuxt dev",
+    "build": "nuxt build",
+    "generate": "nuxt generate",
+    "preview": "nuxt preview",
+    "postinstall": "nuxt prepare",
+    "pages:deploy": "wrangler pages deploy dist",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "drizzle-kit migrate",
+    "db:studio": "drizzle-kit studio",
+    "db:seed": "node scripts/seed-exercises.mjs"
+  },
+  "dependencies": {
+    "@neondatabase/serverless": "^1.1.0",
+    "@nuxtjs/tailwindcss": "^6.14.0",
+    "better-auth": "^1.6.23",
+    "drizzle-orm": "^0.45.2",
+    "nuxt": "^4.5.1",
+    "postgres": "^3.4.9",
+    "vue": "^3.5.40",
+    "vue-router": "^5.2.0"
+  },
+  "devDependencies": {
+    "@types/node": "^25.2.3",
+    "dotenv": "^17.4.2",
+    "drizzle-kit": "^0.31.10",
+    "nitro-cloudflare-dev": "^0.2.2",
+    "typescript": "^5.9.3",
+    "vue-tsc": "^3.3.8",
+    "wrangler": "^4.116.0"
+  }
+}
