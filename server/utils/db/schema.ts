@@ -51,9 +51,15 @@ export const exercises = pgTable('exercises', {
     .notNull()
     .references(() => users.id, { onDelete: 'cascade' }),
   name: text('name').notNull(),
+  /** strength | cardio — cardio uses duration/level instead of sets */
+  kind: text('kind').notNull().default('strength'),
   /** Weight value as logged (in `weight_unit`) */
   weightKg: numeric('weight_kg', { precision: 10, scale: 2 }).notNull().default('0'),
   weightUnit: text('weight_unit').notNull().default('kg'),
+  /** Cardio session length in seconds */
+  durationSec: integer('duration_sec'),
+  /** Cardio machine level / incline / resistance */
+  level: numeric('level', { precision: 6, scale: 2 }),
   photoUrl: text('photo_url'),
   sortOrder: integer('sort_order').notNull().default(0),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()

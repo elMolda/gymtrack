@@ -117,6 +117,7 @@ h2.title{font-size:22px;font-weight:700}
 .topbar-mid .val{font-family:ui-monospace,monospace;font-size:18px;font-weight:700}
 .topbar-row{display:flex;align-items:center;gap:12px;padding:calc(12px + var(--safe-t)) 20px 14px;border-bottom:1px solid var(--border)}
 .finish-btn{padding:8px 14px;border-radius:10px;background:rgba(16,185,129,.15);color:var(--brand2);font-size:12px;font-weight:700}
+.finish-btn:disabled{opacity:.55}
 
 /* Theme toggle */
 .theme-toggle{position:absolute;bottom:calc(24px + var(--safe-b));right:16px;z-index:60;
@@ -255,8 +256,11 @@ h2.title{font-size:22px;font-weight:700}
 .empty-state svg{width:56px;height:56px;margin:0 auto 16px;color:var(--bg4)}
 
 /* Recent list */
-.recent-item{display:flex;align-items:center;justify-content:space-between;padding:14px 16px;
-  background:var(--bg3);border:1px solid var(--border);border-radius:var(--radius-sm);margin-bottom:8px}
+.recent-item{display:flex;align-items:stretch;gap:4px;padding:0;margin-bottom:8px;background:var(--bg3);border:1px solid var(--border);border-radius:var(--radius);overflow:hidden}
+.recent-main{flex:1;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 12px 14px 16px;text-align:left;color:inherit;background:transparent;border:none;min-width:0}
+.recent-del{flex-shrink:0;display:flex;align-items:center;justify-content:center;width:48px;border:none;background:transparent;color:var(--dim);padding:0}
+.recent-del svg{width:18px;height:18px}
+.recent-del:active,.recent-del:hover{color:#f87171;background:rgba(239,68,68,.08)}
 .recent-item .ri-date{font-size:14px;font-weight:600}
 .recent-item .ri-meta{font-size:12px;color:var(--muted);margin-top:2px}
 .recent-item .ri-vol{font-size:14px;font-weight:700;color:var(--brand2)}

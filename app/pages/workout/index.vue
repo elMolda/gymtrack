@@ -1,14 +1,16 @@
 <template>
   <div class="screen active">
     <div class="topbar" style="border-bottom:1px solid var(--border);padding-bottom:14px">
-      <button class="btn-icon" @click="cancel">
+      <button class="btn-icon" :disabled="finishing" @click="cancel">
         <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
       </button>
       <div class="topbar-mid">
         <p class="sub">Active Workout</p>
         <p class="val">{{ timer }}</p>
       </div>
-      <button class="finish-btn" @click="finish">Finish</button>
+      <button class="finish-btn" :disabled="finishing || !exercises.length" @click="finish">
+        {{ finishing ? 'Saving…' : 'Finish' }}
+      </button>
     </div>
 
     <div class="scroll pad scroll-pad" style="padding-top:16px">
@@ -16,13 +18,16 @@
         <div v-for="(ex, i) in exercises" :key="i" class="ex-item">
           <div class="info">
             <p class="name">{{ ex.name }}</p>
-            <p class="meta">{{ formatWeight(ex.weight, ex.weightUnit) }} · {{ ex.sets.length }} sets · {{ totalReps(ex) }} reps</p>
+            <p class="meta">
+              <template v-if="ex.kind === 'cardio'">{{ formatExerciseMeta(ex) }}</template>
+              <template v-else>{{ formatWeight(ex.weight, ex.weightUnit) }} · {{ formatExerciseMeta(ex) }}</template>
+            </p>
           </div>
           <span class="num">#{{ i + 1 }}</span>
         </div>
       </div>
 
-      <button class="snap-btn" @click="navigateTo('/workout/camera?mode=equipment')">
+      <button class="snap-btn" :disabled="finishing" @click="navigateTo('/workout/camera?mode=equipment')">
         <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
         <span>Snap Equipment to Add Exercise</span>
       </button>
@@ -31,20 +36,17 @@
 </template>
 
 <script setup lang="ts">
-import type { WorkoutExercise } from '#shared/types'
+import { formatExerciseMeta } from '#shared/types'
 import { formatWeight } from '#shared/units'
 
 const { toast } = useToast()
 const { workout, load, clear } = useActiveWorkout()
 
 const timer = ref('00:00')
+const finishing = ref(false)
 let interval: ReturnType<typeof setInterval> | null = null
 
 const exercises = computed(() => workout.value?.exercises || [])
-
-function totalReps(ex: WorkoutExercise) {
-  return ex.sets.reduce((a, s) => a + s.reps, 0)
-}
 
 onMounted(() => {
   const active = load()
@@ -63,6 +65,7 @@ onBeforeUnmount(() => {
 })
 
 function cancel() {
+  if (finishing.value) return
   if (!exercises.value.length || confirm('Cancel this workout? Progress will be lost.')) {
     clear()
     navigateTo('/')
@@ -70,11 +73,14 @@ function cancel() {
 }
 
 async function finish() {
+  if (finishing.value) return
   const active = workout.value || load()
   if (!active || !active.exercises.length) {
     toast('Add at least one exercise first')
     return
   }
+
+  finishing.value = true
   const finishedAt = new Date().toISOString()
   const durationMs = Date.now() - new Date(active.startedAt).getTime()
   try {
@@ -88,8 +94,14 @@ async function finish() {
       }
     })
     clear()
-    await navigateTo(`/workout/summary/${saved.id}`)
+    toast('Workout saved!')
+    await navigateTo({
+      path: `/workout/summary/${saved.id}`,
+      query: { saved: '1' },
+      replace: true
+    })
   } catch (e: unknown) {
+    finishing.value = false
     toast(e instanceof Error ? e.message : 'Failed to save workout')
   }
 }

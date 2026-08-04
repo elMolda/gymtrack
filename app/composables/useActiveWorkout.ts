@@ -1,4 +1,5 @@
 import type { WorkoutExercise } from '#shared/types'
+import { resolveExerciseKind } from '#shared/types'
 
 export type ActiveWorkout = {
   startedAt: string
@@ -6,6 +7,17 @@ export type ActiveWorkout = {
 }
 
 const KEY = 'gt_active_workout'
+
+function normalizeExercise(ex: WorkoutExercise): WorkoutExercise {
+  const kind = ex.kind === 'cardio' || ex.kind === 'strength' ? ex.kind : resolveExerciseKind(ex.name)
+  return {
+    ...ex,
+    kind,
+    sets: Array.isArray(ex.sets) ? ex.sets : [],
+    durationSec: ex.durationSec ?? null,
+    level: ex.level ?? null
+  }
+}
 
 export function useActiveWorkout() {
   const workout = useState<ActiveWorkout | null>('active-workout', () => null)
@@ -18,7 +30,11 @@ export function useActiveWorkout() {
       return null
     }
     try {
-      workout.value = JSON.parse(raw) as ActiveWorkout
+      const parsed = JSON.parse(raw) as ActiveWorkout
+      workout.value = {
+        ...parsed,
+        exercises: (parsed.exercises || []).map(normalizeExercise)
+      }
       return workout.value
     } catch {
       workout.value = null
@@ -41,7 +57,7 @@ export function useActiveWorkout() {
     if (!current) return
     save({
       ...current,
-      exercises: [...current.exercises, { ...ex, sortOrder: current.exercises.length }]
+      exercises: [...current.exercises, { ...normalizeExercise(ex), sortOrder: current.exercises.length }]
     })
   }
 

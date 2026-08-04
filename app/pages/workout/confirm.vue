@@ -18,6 +18,7 @@
           <p class="val">{{ pending?.name || '—' }}</p>
           <button class="text-link" type="button" @click="editName">Edit</button>
         </div>
+        <p v-if="isCardio" class="cardio-tag">Cardio — log time &amp; level</p>
       </div>
 
       <div v-if="needsWeightPhoto" class="warn-card">
@@ -29,7 +30,7 @@
         </div>
       </div>
 
-      <div v-else-if="pending?.hasWeight !== false" class="detect-card">
+      <div v-else-if="!isCardio && pending?.hasWeight !== false" class="detect-card">
         <p class="label" style="margin-bottom:4px">Detected Weight</p>
         <div class="row" style="gap:12px;align-items:center">
           <p class="val">{{ pending?.weight ?? 0 }}</p>
@@ -43,14 +44,36 @@
 
       <div v-if="hint" class="hint-card">
         <p class="hint-title">Last time you did this</p>
-        <div class="hint-stats">
+        <div v-if="hint.kind === 'cardio'" class="hint-stats">
+          <div><span class="hlbl">Time</span><span class="hval">{{ formatExerciseDuration(hint.durationSec || 0) }}</span></div>
+          <div><span class="hlbl">Level</span><span class="hval">{{ hint.level ?? '—' }}</span></div>
+        </div>
+        <div v-else class="hint-stats">
           <div><span class="hlbl">Weight</span><span class="hval">{{ formatWeight(hint.weight, hint.weightUnit) }}</span></div>
           <div><span class="hlbl">Sets</span><span class="hval">{{ hint.sets }}</span></div>
           <div><span class="hlbl">Reps</span><span class="hval">{{ hint.reps.join(', ') }}</span></div>
         </div>
       </div>
 
-      <div v-if="canLogSets">
+      <div v-if="canLog && isCardio">
+        <p class="sets-title">Log Your Session</p>
+        <div class="cardio-fields">
+          <div class="set-input">
+            <label>Minutes</label>
+            <input v-model.number="cardioMinutes" type="number" min="0" max="300" inputmode="numeric">
+          </div>
+          <div class="set-input">
+            <label>Seconds</label>
+            <input v-model.number="cardioSeconds" type="number" min="0" max="59" inputmode="numeric">
+          </div>
+          <div class="set-input">
+            <label>Level</label>
+            <input v-model.number="cardioLevel" type="number" min="0" max="99" step="0.5" inputmode="decimal">
+          </div>
+        </div>
+      </div>
+
+      <div v-else-if="canLog">
         <p class="sets-title">Log Your Sets</p>
         <div v-for="(set, i) in sets" :key="i" class="set-row">
           <span class="set-num">Set {{ i + 1 }}</span>
@@ -71,7 +94,13 @@
 
     <div class="sticky-foot">
       <button class="btn btn-brand" :disabled="!canConfirm" @click="confirm">
-        {{ needsWeightPhoto ? 'Take Weight Photo First' : 'Confirm & Log Sets' }}
+        {{
+          needsWeightPhoto
+            ? 'Take Weight Photo First'
+            : isCardio
+              ? 'Confirm & Log Session'
+              : 'Confirm & Log Sets'
+        }}
       </button>
     </div>
 
@@ -86,6 +115,7 @@
 
 <script setup lang="ts">
 import type { LastExerciseHint, WorkoutSet } from '#shared/types'
+import { formatExerciseDuration, resolveExerciseKind } from '#shared/types'
 import { formatWeight, normalizeWeightUnit, type WeightUnit } from '#shared/units'
 
 type Pending = {
@@ -106,15 +136,46 @@ const hint = ref<LastExerciseHint | null>(null)
 const sets = ref<WorkoutSet[]>([])
 const pickerOpen = ref(false)
 const pickerQuery = ref('')
+const cardioMinutes = ref(20)
+const cardioSeconds = ref(0)
+const cardioLevel = ref(5)
+
+const isCardio = computed(() =>
+  pending.value
+    ? resolveExerciseKind(pending.value.name, pending.value.hasWeight) === 'cardio'
+    : false
+)
 
 const needsWeightPhoto = computed(
-  () => Boolean(pending.value?.hasWeight) && pending.value?.weight === null
+  () => !isCardio.value && Boolean(pending.value?.hasWeight) && pending.value?.weight === null
 )
-const canLogSets = computed(() => pending.value && !needsWeightPhoto.value)
-const canConfirm = computed(() => canLogSets.value && sets.value.some((s) => s.reps > 0))
+const canLog = computed(() => pending.value && !needsWeightPhoto.value)
+const cardioDurationSec = computed(
+  () => Math.max(0, Number(cardioMinutes.value) || 0) * 60 + Math.max(0, Number(cardioSeconds.value) || 0)
+)
+const canConfirm = computed(() => {
+  if (!canLog.value) return false
+  if (isCardio.value) return cardioDurationSec.value > 0
+  return sets.value.some((s) => s.reps > 0)
+})
 
 function isUnknownName(name: string) {
   return !name || name.trim().toLowerCase() === 'unknown exercise'
+}
+
+function applyHint(next: LastExerciseHint | null) {
+  hint.value = next
+  if (!next) return
+  if (next.kind === 'cardio' || resolveExerciseKind(next.name) === 'cardio') {
+    const sec = next.durationSec || 20 * 60
+    cardioMinutes.value = Math.floor(sec / 60)
+    cardioSeconds.value = sec % 60
+    if (next.level != null) cardioLevel.value = Number(next.level)
+    return
+  }
+  if (next.reps?.length) {
+    sets.value = next.reps.map((r, i) => ({ reps: r, sortOrder: i }))
+  }
 }
 
 onMounted(async () => {
@@ -128,7 +189,7 @@ onMounted(async () => {
     return
   }
   const parsed = JSON.parse(raw) as Pending
-  if (!parsed.hasWeight) {
+  if (!parsed.hasWeight || resolveExerciseKind(parsed.name, parsed.hasWeight) === 'cardio') {
     parsed.weight = 0
     parsed.weightUnit = 'kg'
   } else if (parsed.weight !== null) {
@@ -141,20 +202,20 @@ onMounted(async () => {
     pickerOpen.value = true
   }
 
-  const repsHint = [10, 10, 10]
   try {
     const data = await $fetch<{ hint: LastExerciseHint | null }>('/api/workouts/hint', {
       query: { name: pending.value.name }
     })
-    hint.value = data.hint
-    if (data.hint?.reps?.length) {
-      sets.value = data.hint.reps.map((r, i) => ({ reps: r, sortOrder: i }))
+    applyHint(data.hint)
+    if (data.hint?.reps?.length && resolveExerciseKind(parsed.name, parsed.hasWeight) !== 'cardio') {
       return
     }
   } catch {
     // ignore
   }
-  sets.value = repsHint.map((r, i) => ({ reps: r, sortOrder: i }))
+  if (resolveExerciseKind(parsed.name, parsed.hasWeight) !== 'cardio' && !sets.value.length) {
+    sets.value = [10, 10, 10].map((r, i) => ({ reps: r, sortOrder: i }))
+  }
 })
 
 function persistPending() {
@@ -170,17 +231,19 @@ function editName() {
 async function onPickName(name: string) {
   if (!pending.value) return
   pending.value.name = name
+  if (resolveExerciseKind(name, pending.value.hasWeight) === 'cardio') {
+    pending.value.hasWeight = false
+    pending.value.weight = 0
+    pending.value.weightUnit = 'kg'
+  }
   persistPending()
   try {
     const data = await $fetch<{ hint: LastExerciseHint | null }>('/api/workouts/hint', {
       query: { name }
     })
-    hint.value = data.hint
-    if (data.hint?.reps?.length) {
-      sets.value = data.hint.reps.map((r, i) => ({ reps: r, sortOrder: i }))
-    }
+    applyHint(data.hint)
   } catch {
-    // keep current sets
+    // keep current values
   }
 }
 
@@ -204,19 +267,44 @@ function confirm() {
     navigateTo('/workout/camera?mode=weight')
     return
   }
-  const validSets = sets.value.filter((s) => s.reps > 0)
-  if (!validSets.length) {
-    toast('Add at least one set')
-    return
+
+  const kind = resolveExerciseKind(pending.value.name, pending.value.hasWeight)
+
+  if (kind === 'cardio') {
+    if (cardioDurationSec.value <= 0) {
+      toast('Enter a session time')
+      return
+    }
+    addExercise({
+      name: pending.value.name,
+      kind: 'cardio',
+      weight: 0,
+      weightUnit: 'kg',
+      durationSec: cardioDurationSec.value,
+      level: Number(cardioLevel.value) || 0,
+      photoUrl: pending.value.photo,
+      sortOrder: 0,
+      sets: []
+    })
+  } else {
+    const validSets = sets.value.filter((s) => s.reps > 0)
+    if (!validSets.length) {
+      toast('Add at least one set')
+      return
+    }
+    addExercise({
+      name: pending.value.name,
+      kind: 'strength',
+      weight: pending.value.weight ?? 0,
+      weightUnit: normalizeWeightUnit(pending.value.weightUnit, 'kg'),
+      durationSec: null,
+      level: null,
+      photoUrl: pending.value.photo,
+      sortOrder: 0,
+      sets: validSets.map((s, i) => ({ reps: s.reps, sortOrder: i }))
+    })
   }
-  addExercise({
-    name: pending.value.name,
-    weight: pending.value.weight ?? 0,
-    weightUnit: normalizeWeightUnit(pending.value.weightUnit, 'kg'),
-    photoUrl: pending.value.photo,
-    sortOrder: 0,
-    sets: validSets.map((s, i) => ({ reps: s.reps, sortOrder: i }))
-  })
+
   sessionStorage.removeItem('gt_pending_exercise')
   toast('Exercise logged!')
   navigateTo('/workout')
@@ -241,5 +329,22 @@ function confirm() {
 .unit-toggle button.active {
   background: rgba(16, 185, 129, 0.18);
   color: var(--brand2);
+}
+.cardio-tag {
+  margin-top: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--brand2);
+}
+.cardio-fields {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 10px;
+}
+.cardio-fields .set-input {
+  width: 100%;
+}
+.cardio-fields input {
+  width: 100%;
 }
 </style>

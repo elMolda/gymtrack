@@ -41,15 +41,30 @@
       <div v-if="!workouts.length" style="text-align:center;color:var(--dim);font-size:14px;padding:32px 0">
         No workouts yet. Start your first one!
       </div>
-      <div v-for="w in workouts.slice(0, 5)" :key="w.id" class="recent-item">
-        <div>
-          <p class="ri-date">{{ formatDate(w.finishedAt || w.startedAt) }}</p>
-          <p class="ri-meta">{{ w.exerciseCount }} exercises · {{ formatDuration(w.durationMs || 0) }}</p>
-        </div>
-        <div style="text-align:right">
-          <p class="ri-vol">{{ formatVolume(w.volumeKg) }}</p>
-          <p class="ri-vlbl">volume</p>
-        </div>
+      <div
+        v-for="w in workouts.slice(0, 5)"
+        :key="w.id"
+        class="recent-item"
+      >
+        <button type="button" class="recent-main" @click="navigateTo(`/workout/summary/${w.id}`)">
+          <div>
+            <p class="ri-date">{{ formatDate(w.finishedAt || w.startedAt) }}</p>
+            <p class="ri-meta">{{ w.exerciseCount }} exercises · {{ formatDuration(w.durationMs || 0) }}</p>
+          </div>
+          <div style="text-align:right">
+            <p class="ri-vol">{{ formatVolume(w.volumeKg) }}</p>
+            <p class="ri-vlbl">volume</p>
+          </div>
+        </button>
+        <button
+          type="button"
+          class="recent-del"
+          aria-label="Delete workout"
+          :disabled="deletingId === w.id"
+          @click="removeWorkout(w.id)"
+        >
+          <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+        </button>
       </div>
     </div>
 
@@ -67,6 +82,7 @@ const auth = useAuthClient()
 const { toast } = useToast()
 
 const { data, refresh: refreshWorkouts } = await useFetch<{ workouts: WorkoutSummary[] }>('/api/workouts')
+const deletingId = ref<string | null>(null)
 
 const workouts = computed(() => data.value?.workouts || [])
 const greeting = computed(() => user.value?.username || user.value?.email?.split('@')[0] || 'Athlete')
@@ -91,6 +107,21 @@ function startWorkout() {
   }
   sessionStorage.setItem('gt_active_workout', JSON.stringify(session))
   navigateTo('/workout')
+}
+
+async function removeWorkout(id: string) {
+  if (deletingId.value) return
+  if (!confirm('Delete this workout? This cannot be undone.')) return
+  deletingId.value = id
+  try {
+    await $fetch(`/api/workouts/${id}`, { method: 'DELETE' })
+    toast('Workout deleted')
+    await refreshWorkouts()
+  } catch (e: unknown) {
+    toast(e instanceof Error ? e.message : 'Failed to delete workout')
+  } finally {
+    deletingId.value = null
+  }
 }
 
 async function logout() {

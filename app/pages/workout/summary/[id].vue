@@ -7,6 +7,7 @@
         </div>
         <h2 class="title" style="font-size:26px">Workout Complete!</h2>
         <p class="subtitle">{{ dateLabel }}</p>
+        <p v-if="justSaved" class="saved-banner">Saved to your history</p>
       </div>
 
       <div class="summary-grid">
@@ -29,24 +30,35 @@
         <div v-for="ex in workout?.exercises || []" :key="ex.id || ex.name" class="ex-item">
           <div class="info">
             <p class="name">{{ ex.name }}</p>
-            <p class="meta">{{ formatWeight(ex.weight, ex.weightUnit) }} · {{ ex.sets.length }}× ({{ ex.sets.map(s => s.reps).join(', ') }})</p>
+            <p class="meta">
+              <template v-if="ex.kind === 'cardio'">{{ formatExerciseMeta(ex) }}</template>
+              <template v-else>
+                {{ formatWeight(ex.weight, ex.weightUnit) }} · {{ ex.sets.length }}× ({{ ex.sets.map(s => s.reps).join(', ') }})
+              </template>
+            </p>
           </div>
         </div>
       </div>
 
       <button class="btn btn-brand" @click="navigateTo('/')">Back to Home</button>
+      <button class="btn-delete" type="button" :disabled="deleting" @click="removeWorkout">
+        {{ deleting ? 'Deleting…' : 'Delete this workout' }}
+      </button>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
 import type { WorkoutSummary } from '#shared/types'
-import { formatDuration } from '#shared/types'
+import { formatDuration, formatExerciseMeta } from '#shared/types'
 import { formatWeight, fromKg, roundWeight, type WeightUnit } from '#shared/units'
 
 const route = useRoute()
 const { user } = useAppUser()
+const { toast } = useToast()
 const id = computed(() => String(route.params.id))
+const justSaved = computed(() => route.query.saved === '1')
+const deleting = ref(false)
 
 const { data } = await useFetch<{ workout: WorkoutSummary }>(() => `/api/workouts/${id.value}`)
 const workout = computed(() => data.value?.workout)
@@ -67,4 +79,45 @@ const dateLabel = computed(() => {
     minute: '2-digit'
   })
 })
+
+async function removeWorkout() {
+  if (deleting.value) return
+  if (!confirm('Delete this workout? This cannot be undone.')) return
+  deleting.value = true
+  try {
+    await $fetch(`/api/workouts/${id.value}`, { method: 'DELETE' })
+    toast('Workout deleted')
+    await navigateTo('/', { replace: true })
+  } catch (e: unknown) {
+    deleting.value = false
+    toast(e instanceof Error ? e.message : 'Failed to delete workout')
+  }
+}
 </script>
+
+<style scoped>
+.saved-banner {
+  display: inline-block;
+  margin-top: 12px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(16, 185, 129, 0.15);
+  color: var(--brand2);
+  font-size: 12px;
+  font-weight: 700;
+}
+.btn-delete {
+  width: 100%;
+  margin-top: 12px;
+  padding: 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(239, 68, 68, 0.35);
+  background: transparent;
+  color: #f87171;
+  font-size: 14px;
+  font-weight: 600;
+}
+.btn-delete:disabled {
+  opacity: 0.6;
+}
+</style>

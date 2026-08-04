@@ -1,4 +1,6 @@
 import { and, desc, eq } from 'drizzle-orm'
+import type { ExerciseKind } from '../../../../shared/exerciseKind'
+import { resolveExerciseKind } from '../../../../shared/exerciseKind'
 import type {
   InsightsPayload,
   LastExerciseHint,
@@ -20,6 +22,11 @@ import { exerciseSets, exercises, users, workouts } from '../schema'
 function num(v: string | number | null | undefined): number {
   if (v === null || v === undefined) return 0
   return typeof v === 'number' ? v : Number(v)
+}
+
+function asKind(value: string | null | undefined, name: string): ExerciseKind {
+  if (value === 'cardio' || value === 'strength') return value
+  return resolveExerciseKind(name)
 }
 
 export async function getUserDisplayUnit(userId: string): Promise<WeightUnit> {
@@ -78,11 +85,15 @@ export async function getWorkoutDetail(userId: string, workoutId: string): Promi
       .where(and(eq(exerciseSets.exerciseId, ex.id), eq(exerciseSets.userId, userId)))
       .orderBy(exerciseSets.sortOrder)
 
+    const kind = asKind(ex.kind, ex.name)
     mapped.push({
       id: ex.id,
       name: ex.name,
+      kind,
       weight: num(ex.weightKg),
       weightUnit: normalizeWeightUnit(ex.weightUnit, 'kg'),
+      durationSec: ex.durationSec,
+      level: ex.level == null ? null : num(ex.level),
       photoUrl: ex.photoUrl,
       sortOrder: ex.sortOrder,
       sets: setRows.map((s) => ({ id: s.id, reps: s.reps, sortOrder: s.sortOrder }))
@@ -123,6 +134,7 @@ export async function createWorkout(
 
   for (let i = 0; i < input.exercises.length; i++) {
     const ex = input.exercises[i]!
+    const kind = ex.kind === 'cardio' ? 'cardio' : resolveExerciseKind(ex.name)
     const unit = normalizeWeightUnit(ex.weightUnit, 'kg')
     const [created] = await db
       .insert(exercises)
@@ -130,8 +142,14 @@ export async function createWorkout(
         workoutId: w.id,
         userId,
         name: ex.name,
-        weightKg: String(ex.weight),
+        kind,
+        weightKg: String(kind === 'cardio' ? 0 : ex.weight),
         weightUnit: unit,
+        durationSec: kind === 'cardio' ? ex.durationSec ?? null : null,
+        level:
+          kind === 'cardio' && ex.level != null && !Number.isNaN(Number(ex.level))
+            ? String(ex.level)
+            : null,
         photoUrl: ex.photoUrl,
         sortOrder: i
       })
@@ -139,7 +157,7 @@ export async function createWorkout(
 
     if (!created) continue
 
-    if (ex.sets.length) {
+    if (kind === 'strength' && ex.sets.length) {
       await db.insert(exerciseSets).values(
         ex.sets.map((s, j) => ({
           exerciseId: created.id,
@@ -156,6 +174,14 @@ export async function createWorkout(
   return detail
 }
 
+export async function deleteWorkout(userId: string, workoutId: string): Promise<boolean> {
+  const deleted = await db
+    .delete(workouts)
+    .where(and(eq(workouts.id, workoutId), eq(workouts.userId, userId)))
+    .returning({ id: workouts.id })
+  return deleted.length > 0
+}
+
 export async function getLastExerciseHint(
   userId: string,
   exerciseName: string
@@ -166,10 +192,13 @@ export async function getLastExerciseHint(
     if (match) {
       return {
         name: match.name,
+        kind: match.kind,
         weight: match.weight,
         weightUnit: match.weightUnit,
         sets: match.sets.length,
-        reps: match.sets.map((s) => s.reps)
+        reps: match.sets.map((s) => s.reps),
+        durationSec: match.durationSec ?? null,
+        level: match.level ?? null
       }
     }
   }
@@ -200,7 +229,9 @@ export async function getInsights(userId: string): Promise<InsightsPayload | nul
 
   for (const w of [...workoutsDone].reverse()) {
     for (const ex of w.exercises) {
+      if (ex.kind === 'cardio') continue
       const kg = convertWeight(ex.weight, ex.weightUnit, 'kg')
+      if (kg <= 0) continue
       if (!strongestLift || kg > strongestLift.weightKg) {
         strongestLift = { name: ex.name, weightKg: kg }
       }

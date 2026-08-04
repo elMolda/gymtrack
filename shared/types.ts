@@ -1,7 +1,10 @@
+import type { ExerciseKind } from './exerciseKind'
+import { formatExerciseDuration } from './exerciseKind'
 import type { WeightUnit } from './units'
 import { toKg } from './units'
 
-export type { WeightUnit }
+export type { WeightUnit, ExerciseKind }
+export { formatExerciseDuration, isCardioExerciseName, resolveExerciseKind } from './exerciseKind'
 
 export type WorkoutSet = {
   id?: string
@@ -12,9 +15,14 @@ export type WorkoutSet = {
 export type WorkoutExercise = {
   id?: string
   name: string
-  /** Value as logged (in `weightUnit`) */
+  kind: ExerciseKind
+  /** Value as logged (in `weightUnit`) — unused for cardio */
   weight: number
   weightUnit: WeightUnit
+  /** Cardio: session length in seconds */
+  durationSec?: number | null
+  /** Cardio: machine level / incline / resistance */
+  level?: number | null
   photoUrl: string | null
   sortOrder: number
   sets: WorkoutSet[]
@@ -33,10 +41,13 @@ export type WorkoutSummary = {
 
 export type LastExerciseHint = {
   name: string
+  kind: ExerciseKind
   weight: number
   weightUnit: WeightUnit
   sets: number
   reps: number[]
+  durationSec?: number | null
+  level?: number | null
 }
 
 export type InsightsPayload = {
@@ -65,10 +76,26 @@ export function formatDuration(ms: number): string {
 }
 
 export function exerciseVolumeKg(ex: WorkoutExercise): number {
+  if (ex.kind === 'cardio') return 0
   const kg = toKg(ex.weight, ex.weightUnit)
   return ex.sets.reduce((sum, s) => sum + s.reps * kg, 0)
 }
 
 export function workoutVolumeKg(exercises: WorkoutExercise[]): number {
   return exercises.reduce((sum, ex) => sum + exerciseVolumeKg(ex), 0)
+}
+
+export function formatExerciseMeta(ex: WorkoutExercise): string {
+  if (ex.kind === 'cardio') {
+    const parts: string[] = []
+    if (ex.durationSec != null && ex.durationSec > 0) {
+      parts.push(formatExerciseDuration(ex.durationSec))
+    }
+    if (ex.level != null && !Number.isNaN(Number(ex.level))) {
+      parts.push(`Level ${ex.level}`)
+    }
+    return parts.length ? parts.join(' · ') : 'Cardio'
+  }
+  const totalReps = ex.sets.reduce((a, s) => a + s.reps, 0)
+  return `${ex.sets.length} sets · ${totalReps} reps`
 }
