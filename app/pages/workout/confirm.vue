@@ -215,7 +215,7 @@ onMounted(async () => {
     // ignore
   }
   if (resolveExerciseKind(parsed.name, parsed.hasWeight) !== 'cardio' && !sets.value.length) {
-    sets.value = [10, 10, 10].map((r, i) => ({ reps: r, sortOrder: i }))
+    sets.value = [{ reps: 10, sortOrder: 0 }]
   }
 })
 
