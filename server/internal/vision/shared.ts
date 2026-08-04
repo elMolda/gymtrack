@@ -1,20 +1,39 @@
 import { normalizeWeightUnit, type WeightUnit } from '../../../shared/units'
 
-export const EQUIPMENT_PROMPT = `You are a gym equipment vision assistant. Look at this photo of gym equipment/machine.
-Return JSON only with keys:
-- exerciseName (string, common English exercise name)
-- weight (number or null if weight plates/stack/pin not clearly visible)
-- weightUnit ("kg" or "lb", or null if weight is null — use the unit printed on the machine/plates, not assumed)
-- hasWeight (boolean — false for cardio machines without loadable weight)
-- confidence (0-1)
-Do not include icons or emoji.`
+export const EQUIPMENT_PROMPT = `You are an expert gym equipment OCR assistant. Look at this photo of gym equipment.
 
-export const WEIGHT_PROMPT = `You are a gym weight OCR assistant. Read the weight shown on plates or the stack pin.
-Return JSON only with keys:
-- weight (number)
-- weightUnit ("kg" or "lb" — use the unit printed on the equipment if visible; if only a number is shown with no unit mark, prefer "lb" for plate-loaded machines in the US style and "kg" for metric stack labels when you can tell, otherwise "kg")
-- confidence (0-1)
-Do not include icons or emoji.`
+To calculate the exact weight:
+1. Identify the machine mechanism:
+   - Is it a traditional stack with a single inserted pin?
+   - Is it a lever/toggle system with RED (OFF) / GREEN (ON) columns? (If so, look for which yellow lever is flipped towards the GREEN / ON column).
+   - Is it plate-loaded or a digital display?
+2. Check for micro-weights or incremental dials near the top of the stack (e.g., "+5 lb" or "+2.5 lb" knobs/dials).
+3. Calculate the total selected weight by adding the main selected weight + any active incremental dial weight.
+
+Return JSON ONLY with this schema:
+{
+  "exerciseName": "string",
+  "weight": number or null,
+  "weightUnit": "lb" or "kg" or null,
+  "hasWeight": boolean,
+  "confidence": number
+}`
+
+export const WEIGHT_PROMPT = `You are a specialized gym weight OCR engine.
+
+Analyze the image following these exact rules:
+- Look for a pin inserted into a plate stack.
+- IF NO PIN: Look for toggle/flip switches on a dual column (e.g., green "ON" vs red "OFF"). Find the value aligned with the lever pushed to "ON".
+- ALWAYS inspect the top of the weight stack for rotary add-on dials or drop-down micro-weights (like "+5 lb", "+2.5 lb").
+- Calculate total_weight = main_selected_weight + engaged_incremental_weight.
+
+Return JSON ONLY:
+{
+  "weight": number,
+  "weightUnit": "lb" or "kg",
+  "mechanismType": "traditional_pin" | "toggle_lever" | "plate_loaded" | "digital",
+  "confidence": number
+}`
 
 export function stripDataUrl(imageBase64: string): { data: string; mime: string; dataUrl: string } {
   const match = /^data:([^;]+);base64,(.+)$/.exec(imageBase64)

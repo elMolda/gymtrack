@@ -48,7 +48,8 @@ async function workersAiGenerate(
     messages: [
       {
         role: 'system',
-        content: 'You are a gym vision assistant. Reply with valid JSON only. No markdown.'
+        content:
+          'You are a gym equipment OCR assistant. Follow the user instructions carefully. Reply with valid JSON only — no markdown, no commentary.'
       },
       {
         role: 'user',
