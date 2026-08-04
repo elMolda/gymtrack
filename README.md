@@ -29,7 +29,16 @@ npm run db:seed       # exercise catalog for the name picker
 npm run dev           # http://localhost:3000
 ```
 
-Without `GEMINI_API_KEY`, vision uses the **mock** provider so the full workout flow still works.
+Vision provider is selected with `VISION_PROVIDER`:
+
+| Value | Behavior |
+|---|---|
+| `auto` (default) | Gemini if `GEMINI_API_KEY` is set, else Workers AI if configured, else mock |
+| `gemini` | Google Gemini Flash |
+| `workers-ai` | Cloudflare Workers AI (`@cf/meta/llama-3.2-11b-vision-instruct`) |
+| `mock` | Local fake detections |
+
+Photos are compressed on the client (max width 1200px JPEG) before upload.
 
 ### Google OAuth
 

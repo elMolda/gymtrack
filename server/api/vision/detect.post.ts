@@ -3,7 +3,7 @@ import { getVisionProvider } from '../../utils/vision'
 
 /**
  * Detect exercise (and optional weight) from an equipment photo.
- * Provider is resolved server-side (Gemini Flash or mock).
+ * Provider is resolved server-side (Gemini, Workers AI, or mock).
  */
 export default defineEventHandler(async (event) => {
   await requireUser(event)

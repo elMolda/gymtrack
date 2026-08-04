@@ -4,7 +4,12 @@ compatibility_flags = ["nodejs_compat", "nodejs_als"]
 
 pages_build_output_dir = "dist"
 
+# Workers AI binding for VISION_PROVIDER=workers-ai (or auto fallback).
+[ai]
+binding = "AI"
+
 # Plaintext vars only (committed). Secrets must NOT go here —
 # use Dashboard "Secrets (encrypted)" or `wrangler pages secret put`.
 # [vars]
 # BETTER_AUTH_URL = "https://gymtrack.example.com"
+# VISION_PROVIDER = "workers-ai"

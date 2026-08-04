@@ -8,8 +8,11 @@ Nuxt port of the GasTrack isolation patterns (SvelteKit â†’ Nitro).
 |---|---|---|
 | Auth | `server/utils/auth.ts` (`getSessionUser`, `requireUser`) | `server/internal/auth/provider.ts` |
 | DB | `server/utils/db` + `queries/*` | Neon HTTP / postgres.js switch |
-| Vision | `server/utils/vision.ts` (`getVisionProvider`) | `server/internal/vision/providers/{gemini,mock}.ts` |
+| Vision | `server/utils/vision.ts` (`getVisionProvider`) | `server/internal/vision/providers/{gemini,workers-ai,mock}.ts` |
 | Storage (R2) | reserved env vars | not wired yet |
+
+Vision switch: `VISION_PROVIDER=auto|gemini|workers-ai|mock`.  
+Workers AI uses the Pages `AI` binding (`wrangler.toml`) or REST (`CLOUDFLARE_ACCOUNT_ID` + `CLOUDFLARE_API_TOKEN`). Default model: `@cf/meta/llama-3.2-11b-vision-instruct`. Client photos are resized to max width 1200px JPEG before upload.
 
 `server/internal/**` is intentionally outside Nuxt's `server/utils` auto-import so app code cannot reach vendor APIs by accident.
 
@@ -18,7 +21,7 @@ Domain identity lives in `users` (`auth_provider` + `auth_subject`), **not** FKâ
 ## Deploy
 
 - Nitro preset: `cloudflare-pages`
-- `wrangler.toml`: `nodejs_compat`, `nodejs_als`
+- `wrangler.toml`: `nodejs_compat`, `nodejs_als`, Workers AI binding
 - Secrets via Pages dashboard / `wrangler pages secret put`
 - Health: `GET /api/health`
 

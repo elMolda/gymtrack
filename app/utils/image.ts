@@ -1,18 +1,22 @@
 /**
- * Normalize any gallery/camera image to a reasonably sized JPEG data URL.
- * Avoids HEIC / huge phone photos blowing up the vision API payload.
+ * Normalize any gallery/camera image to a compact JPEG data URL.
+ * Caps width so vision providers stay under free-tier token/size limits.
  */
 export async function toJpegDataUrl(
   source: string | Blob,
-  opts: { maxEdge?: number; quality?: number } = {}
+  opts: { maxWidth?: number; quality?: number } = {}
 ): Promise<{ dataUrl: string; mimeType: string }> {
-  const maxEdge = opts.maxEdge ?? 1600
-  const quality = opts.quality ?? 0.82
+  const maxWidth = opts.maxWidth ?? 1200
+  const quality = opts.quality ?? 0.8
 
   const objectUrl = typeof source === 'string' ? source : URL.createObjectURL(source)
   try {
     const img = await loadImage(objectUrl)
-    const { width, height } = fitWithin(img.naturalWidth || img.width, img.naturalHeight || img.height, maxEdge)
+    const { width, height } = fitToMaxWidth(
+      img.naturalWidth || img.width,
+      img.naturalHeight || img.height,
+      maxWidth
+    )
     const canvas = document.createElement('canvas')
     canvas.width = width
     canvas.height = height
@@ -26,9 +30,10 @@ export async function toJpegDataUrl(
   }
 }
 
-function fitWithin(w: number, h: number, maxEdge: number) {
-  if (!w || !h) return { width: maxEdge, height: maxEdge }
-  const scale = Math.min(1, maxEdge / Math.max(w, h))
+function fitToMaxWidth(w: number, h: number, maxWidth: number) {
+  if (!w || !h) return { width: maxWidth, height: maxWidth }
+  if (w <= maxWidth) return { width: w, height: h }
+  const scale = maxWidth / w
   return {
     width: Math.max(1, Math.round(w * scale)),
     height: Math.max(1, Math.round(h * scale))

@@ -10,6 +10,9 @@ const RUNTIME_KEYS: Record<string, string> = {
   GEMINI_API_KEY: 'geminiApiKey',
   GEMINI_MODEL: 'geminiModel',
   VISION_PROVIDER: 'visionProvider',
+  WORKERS_AI_MODEL: 'workersAiModel',
+  CLOUDFLARE_ACCOUNT_ID: 'cloudflareAccountId',
+  CLOUDFLARE_API_TOKEN: 'cloudflareApiToken',
   R2_ACCOUNT_ID: 'r2AccountId',
   R2_ACCESS_KEY_ID: 'r2AccessKeyId',
   R2_SECRET_ACCESS_KEY: 'r2SecretAccessKey',
@@ -31,12 +34,24 @@ function resolveEvent(event?: H3Event): H3Event | undefined {
   }
 }
 
-function readCloudflareEnv(event: H3Event, name: string): string | undefined {
+function cloudflareEnv(event: H3Event): Record<string, unknown> | undefined {
   const ctx = event.context as {
-    cloudflare?: { env?: Record<string, string | undefined> }
-    env?: Record<string, string | undefined>
+    cloudflare?: { env?: Record<string, unknown> }
+    env?: Record<string, unknown>
   }
-  return nonEmpty(ctx.cloudflare?.env?.[name]) ?? nonEmpty(ctx.env?.[name])
+  return ctx.cloudflare?.env || ctx.env
+}
+
+function readCloudflareEnv(event: H3Event, name: string): string | undefined {
+  return nonEmpty(cloudflareEnv(event)?.[name])
+}
+
+/** Non-string bindings (e.g. Workers AI `AI`). */
+export function getCloudflareBinding<T>(event: H3Event | undefined, name: string): T | undefined {
+  const req = resolveEvent(event)
+  if (!req) return undefined
+  const value = cloudflareEnv(req)?.[name]
+  return value == null ? undefined : (value as T)
 }
 
 function readRuntimeConfig(event: H3Event | undefined, name: string): string | undefined {

@@ -1,4 +1,4 @@
-import { getPrivateEnv } from '../utils/env'
+import { getCloudflareBinding, getPrivateEnv } from '../utils/env'
 
 const REQUIRED = [
   'DATABASE_URL',
@@ -6,7 +6,31 @@ const REQUIRED = [
   'BETTER_AUTH_URL'
 ] as const
 
-const OPTIONAL = ['GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'GEMINI_API_KEY'] as const
+const OPTIONAL = [
+  'GOOGLE_CLIENT_ID',
+  'GOOGLE_CLIENT_SECRET',
+  'GEMINI_API_KEY',
+  'CLOUDFLARE_ACCOUNT_ID',
+  'CLOUDFLARE_API_TOKEN'
+] as const
+
+function resolveVisionLabel(event: Parameters<typeof getPrivateEnv>[0]) {
+  const mode = (getPrivateEnv(event, 'VISION_PROVIDER') || 'auto').toLowerCase()
+  const hasGemini = Boolean(getPrivateEnv(event, 'GEMINI_API_KEY'))
+  const hasWorkersAi =
+    Boolean(getCloudflareBinding(event, 'AI')) ||
+    (Boolean(getPrivateEnv(event, 'CLOUDFLARE_ACCOUNT_ID')) &&
+      Boolean(getPrivateEnv(event, 'CLOUDFLARE_API_TOKEN')))
+
+  if (mode === 'mock') return 'mock'
+  if (mode === 'gemini') return hasGemini ? 'gemini' : 'gemini-missing-key'
+  if (mode === 'workers-ai' || mode === 'workers_ai' || mode === 'cloudflare') {
+    return hasWorkersAi ? 'workers-ai' : 'workers-ai-missing'
+  }
+  if (hasGemini) return 'gemini'
+  if (hasWorkersAi) return 'workers-ai'
+  return 'mock'
+}
 
 /** Deploy smoke check — reports which secrets are present (not their values). */
 export default defineEventHandler((event) => {
@@ -17,12 +41,14 @@ export default defineEventHandler((event) => {
   for (const key of OPTIONAL) {
     present[key] = Boolean(getPrivateEnv(event, key))
   }
+  present.AI_BINDING = Boolean(getCloudflareBinding(event, 'AI'))
 
   const ok = REQUIRED.every((key) => present[key])
   setResponseStatus(event, ok ? 200 : 503)
   return {
     ok,
     present,
-    vision: getPrivateEnv(event, 'GEMINI_API_KEY') ? 'gemini' : 'mock'
+    vision: resolveVisionLabel(event),
+    visionProvider: getPrivateEnv(event, 'VISION_PROVIDER') || 'auto'
   }
 })
