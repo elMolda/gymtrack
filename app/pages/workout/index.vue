@@ -40,6 +40,7 @@ import { formatExerciseMeta } from '#shared/types'
 import { formatWeight } from '#shared/units'
 
 const { toast } = useToast()
+const { askConfirm } = useAppDialog()
 const { workout, load, clear } = useActiveWorkout()
 
 const timer = ref('00:00')
@@ -64,12 +65,20 @@ onBeforeUnmount(() => {
   if (interval) clearInterval(interval)
 })
 
-function cancel() {
+async function cancel() {
   if (finishing.value) return
-  if (!exercises.value.length || confirm('Cancel this workout? Progress will be lost.')) {
-    clear()
-    navigateTo('/')
+  if (exercises.value.length) {
+    const ok = await askConfirm({
+      title: 'Cancel workout?',
+      message: 'Progress will be lost.',
+      confirmLabel: 'Cancel workout',
+      cancelLabel: 'Keep going',
+      danger: true
+    })
+    if (!ok) return
   }
+  clear()
+  navigateTo('/')
 }
 
 async function finish() {

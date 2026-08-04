@@ -8,14 +8,20 @@
       <h2 class="title">Create account</h2>
       <p class="subtitle" style="margin-bottom:28px">Start tracking your gains today</p>
 
-      <form class="form-stack" @submit.prevent="onRegister">
+      <form class="form-stack" novalidate @submit.prevent="onRegister">
         <div>
           <label class="label">Email</label>
-          <input v-model="email" type="email" class="field" required placeholder="you@email.com">
+          <input v-model="email" type="email" class="field" autocomplete="email" placeholder="you@email.com">
         </div>
         <div class="field-wrap">
           <label class="label">Password</label>
-          <input :type="show1 ? 'text' : 'password'" v-model="password" class="field" required minlength="8" placeholder="Min. 8 characters">
+          <input
+            :type="show1 ? 'text' : 'password'"
+            v-model="password"
+            class="field"
+            autocomplete="new-password"
+            placeholder="Min. 8 characters"
+          >
           <button type="button" class="eye-btn" @click="show1 = !show1">
             <svg v-if="!show1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
             <svg v-else fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l3.59 3.59m0 0A9.953 9.953 0 0112 5c4.478 0 8.268 2.943 9.543 7a10.025 10.025 0 01-4.132 5.411m0 0L21 21"/></svg>
@@ -23,7 +29,13 @@
         </div>
         <div class="field-wrap">
           <label class="label">Confirm Password</label>
-          <input :type="show2 ? 'text' : 'password'" v-model="password2" class="field" required minlength="8" placeholder="Repeat password">
+          <input
+            :type="show2 ? 'text' : 'password'"
+            v-model="password2"
+            class="field"
+            autocomplete="new-password"
+            placeholder="Repeat password"
+          >
           <button type="button" class="eye-btn" @click="show2 = !show2">
             <svg v-if="!show2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
             <svg v-else fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l3.59 3.59m0 0A9.953 9.953 0 0112 5c4.478 0 8.268 2.943 9.543 7a10.025 10.025 0 01-4.132 5.411m0 0L21 21"/></svg>
@@ -58,16 +70,34 @@ const show2 = ref(false)
 const loading = ref(false)
 const error = ref('')
 
-async function onRegister() {
-  error.value = ''
-  if (password.value !== password2.value) {
-    error.value = 'Passwords do not match'
-    return
+function validate(): boolean {
+  const trimmed = email.value.trim()
+  if (!trimmed) {
+    error.value = 'Enter your email'
+    return false
+  }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
+    error.value = 'Enter a valid email'
+    return false
+  }
+  if (!password.value) {
+    error.value = 'Enter a password'
+    return false
   }
   if (password.value.length < 8) {
     error.value = 'Password must be at least 8 characters'
-    return
+    return false
   }
+  if (password.value !== password2.value) {
+    error.value = 'Passwords do not match'
+    return false
+  }
+  return true
+}
+
+async function onRegister() {
+  error.value = ''
+  if (!validate()) return
   loading.value = true
   try {
     const name = email.value.trim().split('@')[0] || 'Athlete'

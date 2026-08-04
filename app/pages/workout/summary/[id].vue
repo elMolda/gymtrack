@@ -56,6 +56,7 @@ import { formatWeight, fromKg, roundWeight, type WeightUnit } from '#shared/unit
 const route = useRoute()
 const { user } = useAppUser()
 const { toast } = useToast()
+const { askConfirm } = useAppDialog()
 const id = computed(() => String(route.params.id))
 const justSaved = computed(() => route.query.saved === '1')
 const deleting = ref(false)
@@ -82,7 +83,14 @@ const dateLabel = computed(() => {
 
 async function removeWorkout() {
   if (deleting.value) return
-  if (!confirm('Delete this workout? This cannot be undone.')) return
+  const ok = await askConfirm({
+    title: 'Delete workout?',
+    message: 'This cannot be undone.',
+    confirmLabel: 'Delete',
+    cancelLabel: 'Keep',
+    danger: true
+  })
+  if (!ok) return
   deleting.value = true
   try {
     await $fetch(`/api/workouts/${id.value}`, { method: 'DELETE' })

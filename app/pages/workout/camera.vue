@@ -11,9 +11,13 @@
     <div class="cam-view">
       <video v-show="hasStream && !preview" ref="videoEl" autoplay playsinline />
       <img v-if="preview" :src="preview" alt="Preview">
-      <div v-if="!hasStream && !preview" style="text-align:center;padding:0 32px">
+      <div v-if="!hasStream && !preview" class="cam-empty">
         <div class="cam-frame"><div class="scan-line" /><div class="corner" /></div>
-        <p class="cam-hint">{{ hint }}</p>
+        <p class="cam-hint">{{ emptyHint }}</p>
+        <div v-if="cameraDenied" class="cam-denied">
+          <button type="button" class="btn btn-brand cam-denied-btn" @click="openGallery">Choose from gallery</button>
+          <button type="button" class="btn btn-ghost cam-denied-btn" @click="requestCamera">Try camera again</button>
+        </div>
       </div>
       <div v-if="analyzing" class="scan-overlay">
         <div class="spinner" />
@@ -23,9 +27,9 @@
     </div>
 
     <div class="cam-controls">
-      <input ref="fileEl" type="file" accept="image/*" capture="environment" class="hidden" @change="onFile">
-      <button class="shutter" @click="capture"><div class="shutter-inner" /></button>
-      <button class="gallery-link" @click="fileEl?.click()">Or choose from gallery</button>
+      <input ref="fileEl" type="file" accept="image/*" class="hidden" @change="onFile">
+      <button class="shutter" :disabled="analyzing" @click="onShutter"><div class="shutter-inner" /></button>
+      <button class="gallery-link" :disabled="analyzing" @click="pickSource">Add a photo</button>
     </div>
   </div>
 </template>
@@ -35,35 +39,45 @@ import { fetchErrorMessage, toJpegDataUrl } from '~/utils/image'
 
 const route = useRoute()
 const { toast } = useToast()
+const { askActions } = useAppDialog()
 
 const mode = computed(() => (route.query.mode === 'weight' ? 'weight' : 'equipment'))
-const hint = computed(() =>
-  mode.value === 'weight'
+const emptyHint = computed(() => {
+  if (cameraDenied.value) return 'Camera access is off. You can still upload a photo from your gallery.'
+  return mode.value === 'weight'
     ? 'Show the weight plates or stack clearly'
     : 'Point your camera at the gym machine or equipment'
-)
+})
 
 const videoEl = ref<HTMLVideoElement | null>(null)
 const fileEl = ref<HTMLInputElement | null>(null)
 const preview = ref<string | null>(null)
 const hasStream = ref(false)
+const cameraDenied = ref(false)
 const analyzing = ref(false)
 const status = ref('Detecting exercise')
 let stream: MediaStream | null = null
 
-onMounted(async () => {
+onMounted(() => {
+  requestCamera()
+})
+
+onBeforeUnmount(() => stopCamera())
+
+async function requestCamera() {
+  cameraDenied.value = false
   try {
     stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false })
+    await nextTick()
     if (videoEl.value) {
       videoEl.value.srcObject = stream
       hasStream.value = true
     }
   } catch {
-    // gallery fallback
+    stopCamera()
+    cameraDenied.value = true
   }
-})
-
-onBeforeUnmount(() => stopCamera())
+}
 
 function stopCamera() {
   stream?.getTracks().forEach((t) => t.stop())
@@ -77,9 +91,39 @@ function close() {
   else navigateTo('/workout')
 }
 
-async function capture() {
+function openGallery() {
+  fileEl.value?.click()
+}
+
+async function pickSource() {
+  const actions = hasStream.value
+    ? [
+        { id: 'capture', label: 'Take photo' },
+        { id: 'gallery', label: 'Choose from gallery' }
+      ]
+    : [{ id: 'gallery', label: 'Choose from gallery' }]
+
+  const choice = await askActions({
+    title: 'Add a photo',
+    message: mode.value === 'weight' ? 'Capture the weight stack or plates' : 'Capture the equipment',
+    actions
+  })
+
+  if (choice === 'capture') await captureFromCamera()
+  else if (choice === 'gallery') openGallery()
+}
+
+async function onShutter() {
+  if (hasStream.value) {
+    await captureFromCamera()
+    return
+  }
+  await pickSource()
+}
+
+async function captureFromCamera() {
   if (!videoEl.value?.srcObject) {
-    fileEl.value?.click()
+    await pickSource()
     return
   }
   const canvas = document.createElement('canvas')
@@ -154,3 +198,20 @@ async function process(dataUrl: string, mimeType = 'image/jpeg') {
   }
 }
 </script>
+
+<style scoped>
+.cam-empty {
+  text-align: center;
+  padding: 0 32px;
+}
+.cam-denied {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 20px;
+}
+.cam-denied-btn {
+  max-width: 280px;
+  margin: 0 auto;
+}
+</style>

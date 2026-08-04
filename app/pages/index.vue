@@ -80,6 +80,7 @@ import { formatWeight, fromKg, roundWeight } from '#shared/units'
 const { user, refresh } = useAppUser()
 const auth = useAuthClient()
 const { toast } = useToast()
+const { askConfirm } = useAppDialog()
 
 const { data, refresh: refreshWorkouts } = await useFetch<{ workouts: WorkoutSummary[] }>('/api/workouts')
 const deletingId = ref<string | null>(null)
@@ -111,7 +112,14 @@ function startWorkout() {
 
 async function removeWorkout(id: string) {
   if (deletingId.value) return
-  if (!confirm('Delete this workout? This cannot be undone.')) return
+  const ok = await askConfirm({
+    title: 'Delete workout?',
+    message: 'This cannot be undone.',
+    confirmLabel: 'Delete',
+    cancelLabel: 'Keep',
+    danger: true
+  })
+  if (!ok) return
   deletingId.value = id
   try {
     await $fetch(`/api/workouts/${id}`, { method: 'DELETE' })

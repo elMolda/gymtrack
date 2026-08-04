@@ -13,6 +13,7 @@
         </span>
       </button>
       <NuxtPage />
+      <AppDialog />
       <div v-if="toastMsg" class="toast show">{{ toastMsg }}</div>
     </div>
   </div>

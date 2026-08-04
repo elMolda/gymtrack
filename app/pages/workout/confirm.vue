@@ -129,6 +129,7 @@ type Pending = {
 }
 
 const { toast } = useToast()
+const { askPrompt } = useAppDialog()
 const { addExercise, load } = useActiveWorkout()
 
 const pending = ref<Pending | null>(null)
@@ -253,8 +254,15 @@ function setUnit(unit: WeightUnit) {
   persistPending()
 }
 
-function editWeight() {
-  const next = prompt('Weight', String(pending.value?.weight ?? 0))
+async function editWeight() {
+  const next = await askPrompt({
+    title: 'Edit weight',
+    value: String(pending.value?.weight ?? 0),
+    inputLabel: 'Weight',
+    inputType: 'number',
+    inputMode: 'decimal',
+    confirmLabel: 'Save'
+  })
   if (next !== null && pending.value && !Number.isNaN(Number(next))) {
     pending.value.weight = Number(next)
     if (!pending.value.weightUnit) pending.value.weightUnit = 'kg'
