@@ -182,6 +182,46 @@ export async function deleteWorkout(userId: string, workoutId: string): Promise<
   return deleted.length > 0
 }
 
+/**
+ * Move a workout to a new date/time while preserving duration.
+ * `whenIso` replaces finishedAt (or startedAt if unfinished); both timestamps shift by the same delta.
+ */
+export async function updateWorkoutWhen(
+  userId: string,
+  workoutId: string,
+  whenIso: string
+): Promise<WorkoutSummary | null> {
+  const when = new Date(whenIso)
+  if (Number.isNaN(when.getTime())) {
+    throw new Error('Invalid date')
+  }
+
+  const [existing] = await db
+    .select()
+    .from(workouts)
+    .where(and(eq(workouts.id, workoutId), eq(workouts.userId, userId)))
+    .limit(1)
+  if (!existing) return null
+
+  const oldRef = existing.finishedAt ?? existing.startedAt
+  const deltaMs = when.getTime() - oldRef.getTime()
+  const startedAt = new Date(existing.startedAt.getTime() + deltaMs)
+  const finishedAt = existing.finishedAt
+    ? new Date(existing.finishedAt.getTime() + deltaMs)
+    : when
+
+  await db
+    .update(workouts)
+    .set({
+      startedAt,
+      finishedAt,
+      updatedAt: new Date()
+    })
+    .where(and(eq(workouts.id, workoutId), eq(workouts.userId, userId)))
+
+  return getWorkoutDetail(userId, workoutId)
+}
+
 export async function getLastExerciseHint(
   userId: string,
   exerciseName: string
