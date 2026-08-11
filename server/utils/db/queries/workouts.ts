@@ -29,6 +29,13 @@ function asKind(value: string | null | undefined, name: string): ExerciseKind {
   return resolveExerciseKind(name)
 }
 
+/** Drop inline data-URL photos — they blow past Workers body limits and crash mobile tabs on finish. */
+function sanitizePhotoUrl(url: string | null | undefined): string | null {
+  if (!url) return null
+  if (url.startsWith('data:')) return null
+  return url
+}
+
 export async function getUserDisplayUnit(userId: string): Promise<WeightUnit> {
   const [row] = await db
     .select({ displayWeightUnit: users.displayWeightUnit })
@@ -94,7 +101,7 @@ export async function getWorkoutDetail(userId: string, workoutId: string): Promi
       weightUnit: normalizeWeightUnit(ex.weightUnit, 'kg'),
       durationSec: ex.durationSec,
       level: ex.level == null ? null : num(ex.level),
-      photoUrl: ex.photoUrl,
+      photoUrl: sanitizePhotoUrl(ex.photoUrl),
       sortOrder: ex.sortOrder,
       sets: setRows.map((s) => ({ id: s.id, reps: s.reps, sortOrder: s.sortOrder }))
     })
@@ -150,7 +157,7 @@ export async function createWorkout(
           kind === 'cardio' && ex.level != null && !Number.isNaN(Number(ex.level))
             ? String(ex.level)
             : null,
-        photoUrl: ex.photoUrl,
+        photoUrl: sanitizePhotoUrl(ex.photoUrl),
         sortOrder: i
       })
       .returning()
@@ -217,6 +224,124 @@ export async function updateWorkoutWhen(
       finishedAt,
       updatedAt: new Date()
     })
+    .where(and(eq(workouts.id, workoutId), eq(workouts.userId, userId)))
+
+  return getWorkoutDetail(userId, workoutId)
+}
+
+export type ExerciseUpdateInput = {
+  name?: string
+  weight?: number
+  weightUnit?: WeightUnit
+  durationSec?: number | null
+  level?: number | null
+  /** When provided, replaces all sets for strength exercises */
+  sets?: Array<{ reps: number; sortOrder?: number }>
+}
+
+/**
+ * Patch a single exercise on a finished workout (name, weight, unit, sets, cardio fields).
+ * Unit changes relabel the stored number — they do not convert kg↔lb.
+ */
+export async function updateWorkoutExercise(
+  userId: string,
+  workoutId: string,
+  exerciseId: string,
+  patch: ExerciseUpdateInput
+): Promise<WorkoutSummary | null> {
+  const [existing] = await db
+    .select()
+    .from(exercises)
+    .where(
+      and(
+        eq(exercises.id, exerciseId),
+        eq(exercises.workoutId, workoutId),
+        eq(exercises.userId, userId)
+      )
+    )
+    .limit(1)
+  if (!existing) return null
+
+  const nextName = patch.name !== undefined ? patch.name.trim() : existing.name
+  if (!nextName) throw new Error('Name is required')
+
+  const updates: Partial<typeof exercises.$inferInsert> = {}
+  const nextKind =
+    patch.name !== undefined ? resolveExerciseKind(nextName) : asKind(existing.kind, nextName)
+
+  if (patch.name !== undefined) {
+    updates.name = nextName
+    updates.kind = nextKind
+  }
+
+  if (nextKind === 'strength') {
+    if (patch.weight !== undefined) {
+      if (Number.isNaN(Number(patch.weight)) || Number(patch.weight) < 0) {
+        throw new Error('Weight must be a non-negative number')
+      }
+      updates.weightKg = String(patch.weight)
+    }
+    if (patch.weightUnit !== undefined) {
+      updates.weightUnit = normalizeWeightUnit(patch.weightUnit, 'kg')
+    }
+  } else {
+    if (patch.durationSec !== undefined) {
+      const sec = patch.durationSec == null ? null : Math.round(Number(patch.durationSec))
+      if (sec != null && (Number.isNaN(sec) || sec < 0)) {
+        throw new Error('Duration must be a non-negative number of seconds')
+      }
+      updates.durationSec = sec
+    }
+    if (patch.level !== undefined) {
+      if (patch.level == null) {
+        updates.level = null
+      } else {
+        const lvl = Number(patch.level)
+        if (Number.isNaN(lvl)) throw new Error('Level must be a number')
+        updates.level = String(lvl)
+      }
+    }
+  }
+
+  if (Object.keys(updates).length) {
+    await db
+      .update(exercises)
+      .set(updates)
+      .where(
+        and(
+          eq(exercises.id, exerciseId),
+          eq(exercises.workoutId, workoutId),
+          eq(exercises.userId, userId)
+        )
+      )
+  }
+
+  if (patch.sets !== undefined && nextKind === 'strength') {
+    const cleaned = patch.sets
+      .map((s, i) => ({
+        reps: Math.round(Number(s.reps)),
+        sortOrder: s.sortOrder ?? i
+      }))
+      .filter((s) => s.reps > 0)
+    if (!cleaned.length) throw new Error('Add at least one set with reps')
+
+    await db
+      .delete(exerciseSets)
+      .where(and(eq(exerciseSets.exerciseId, exerciseId), eq(exerciseSets.userId, userId)))
+
+    await db.insert(exerciseSets).values(
+      cleaned.map((s, j) => ({
+        exerciseId,
+        userId,
+        reps: s.reps,
+        sortOrder: j
+      }))
+    )
+  }
+
+  await db
+    .update(workouts)
+    .set({ updatedAt: new Date() })
     .where(and(eq(workouts.id, workoutId), eq(workouts.userId, userId)))
 
   return getWorkoutDetail(userId, workoutId)

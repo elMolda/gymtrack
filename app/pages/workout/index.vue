@@ -112,6 +112,14 @@ async function finish() {
   finishing.value = true
   const finishedAt = new Date().toISOString()
   const durationMs = Date.now() - new Date(active.startedAt).getTime()
+  // Never POST inline camera data-URLs — they can exceed Workers limits and reload the tab
+  // mid-finish (active workout clears / home bounce, no summary).
+  const exercises = active.exercises.map((ex) => ({
+    ...ex,
+    photoUrl:
+      typeof ex.photoUrl === 'string' && ex.photoUrl.startsWith('data:') ? null : ex.photoUrl
+  }))
+
   try {
     const { workout: saved } = await $fetch<{ workout: { id: string } }>('/api/workouts', {
       method: 'POST',
@@ -119,19 +127,26 @@ async function finish() {
         startedAt: active.startedAt,
         finishedAt,
         durationMs,
-        exercises: active.exercises
+        exercises
       }
     })
-    clear()
-    toast('Workout saved!')
+    if (!saved?.id) {
+      finishing.value = false
+      toast('Workout saved but summary link was missing')
+      return
+    }
+    // Navigate first so a failed transition does not strand an empty /workout reload on home
     await navigateTo({
       path: `/workout/summary/${saved.id}`,
       query: { saved: '1' },
       replace: true
     })
+    clear()
+    toast('Workout saved!')
   } catch (e: unknown) {
     finishing.value = false
-    toast(e instanceof Error ? e.message : 'Failed to save workout')
+    const err = e as { data?: { statusMessage?: string }; statusMessage?: string; message?: string }
+    toast(err.data?.statusMessage || err.statusMessage || err.message || 'Failed to save workout')
   }
 }
 </script>

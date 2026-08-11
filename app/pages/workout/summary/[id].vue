@@ -9,13 +9,14 @@
         <button
           type="button"
           class="date-edit"
-          :disabled="savingDate"
+          :disabled="savingDate || savingExercise"
           @click="editDate"
         >
           <span>{{ dateLabel }}</span>
           <span class="date-edit-link">{{ savingDate ? 'Saving…' : 'Edit date' }}</span>
         </button>
         <p v-if="justSaved" class="saved-banner">Saved to your history</p>
+        <p v-if="loadError && !workout" class="load-error">Couldn’t load workout details. It’s still in your history.</p>
       </div>
 
       <div class="summary-grid">
@@ -34,8 +35,16 @@
       </div>
 
       <p class="section-title" style="margin-top:0">Exercises</p>
+      <p class="edit-hint">Tap an exercise to edit weight, units, sets, or name</p>
       <div style="margin-bottom:24px">
-        <div v-for="ex in workout?.exercises || []" :key="ex.id || ex.name" class="ex-item">
+        <button
+          v-for="ex in workout?.exercises || []"
+          :key="ex.id || ex.name"
+          type="button"
+          class="ex-item ex-item-btn"
+          :disabled="savingExercise || !ex.id"
+          @click="editExercise(ex)"
+        >
           <div class="info">
             <p class="name">{{ ex.name }}</p>
             <p class="meta">
@@ -45,7 +54,8 @@
               </template>
             </p>
           </div>
-        </div>
+          <span class="ex-edit-label">Edit</span>
+        </button>
       </div>
 
       <button class="btn btn-brand" @click="navigateTo('/')">Back to Home</button>
@@ -57,7 +67,7 @@
 </template>
 
 <script setup lang="ts">
-import type { WorkoutSummary } from '#shared/types'
+import type { WorkoutExercise, WorkoutSummary } from '#shared/types'
 import { formatDuration, formatExerciseMeta } from '#shared/types'
 import { formatWeight, fromKg, roundWeight, type WeightUnit } from '#shared/units'
 import { fetchErrorMessage } from '~/utils/image'
@@ -65,14 +75,22 @@ import { fetchErrorMessage } from '~/utils/image'
 const route = useRoute()
 const { user } = useAppUser()
 const { toast } = useToast()
-const { askConfirm, askPrompt } = useAppDialog()
+const { askConfirm, askPrompt, askActions } = useAppDialog()
 const id = computed(() => String(route.params.id))
 const justSaved = computed(() => route.query.saved === '1')
 const deleting = ref(false)
 const savingDate = ref(false)
+const savingExercise = ref(false)
 
-const { data, refresh } = await useFetch<{ workout: WorkoutSummary }>(() => `/api/workouts/${id.value}`)
-const workout = computed(() => data.value?.workout)
+const {
+  data,
+  error: loadError,
+  refresh
+} = await useFetch<{ workout: WorkoutSummary }>(() => `/api/workouts/${id.value}`, {
+  // Don't throw out of setup on a transient fetch failure — keep the confirmation chrome.
+  default: () => null
+})
+const workout = computed(() => data.value?.workout ?? null)
 const displayUnit = computed<WeightUnit>(() => user.value?.displayWeightUnit || 'kg')
 const volumeLabel = computed(() => {
   if (!workout.value) return '—'
@@ -97,6 +115,172 @@ function toDatetimeLocalValue(iso: string) {
   if (Number.isNaN(d.getTime())) return ''
   const pad = (n: number) => String(n).padStart(2, '0')
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+
+async function patchExercise(exerciseId: string, body: Record<string, unknown>) {
+  savingExercise.value = true
+  try {
+    const res = await $fetch<{ workout: WorkoutSummary }>(
+      `/api/workouts/${id.value}/exercises/${exerciseId}`,
+      { method: 'PATCH', body }
+    )
+    data.value = { workout: res.workout }
+    await refresh()
+    toast('Exercise updated')
+  } catch (e: unknown) {
+    toast(fetchErrorMessage(e, 'Failed to update exercise'))
+  } finally {
+    savingExercise.value = false
+  }
+}
+
+async function editExercise(ex: WorkoutExercise) {
+  if (savingExercise.value || !ex.id) return
+
+  if (ex.kind === 'cardio') {
+    const action = await askActions({
+      title: ex.name,
+      message: 'What do you want to change?',
+      actions: [
+        { id: 'name', label: 'Edit name' },
+        { id: 'time', label: 'Edit time' },
+        { id: 'level', label: 'Edit level' }
+      ]
+    })
+    if (!action) return
+
+    if (action === 'name') {
+      const next = await askPrompt({
+        title: 'Exercise name',
+        value: ex.name,
+        inputLabel: 'Name',
+        confirmLabel: 'Save'
+      })
+      if (next === null || !next.trim()) return
+      await patchExercise(ex.id, { name: next.trim() })
+      return
+    }
+
+    if (action === 'time') {
+      const mins = Math.floor((ex.durationSec || 0) / 60)
+      const next = await askPrompt({
+        title: 'Session time',
+        message: 'Enter total minutes',
+        value: String(mins || 20),
+        inputLabel: 'Minutes',
+        inputType: 'number',
+        inputMode: 'numeric',
+        confirmLabel: 'Save'
+      })
+      if (next === null) return
+      const m = Number(next)
+      if (Number.isNaN(m) || m < 0) {
+        toast('Enter a valid time')
+        return
+      }
+      await patchExercise(ex.id, { durationSec: Math.round(m * 60) })
+      return
+    }
+
+    if (action === 'level') {
+      const next = await askPrompt({
+        title: 'Level',
+        value: String(ex.level ?? 0),
+        inputLabel: 'Level',
+        inputType: 'number',
+        inputMode: 'decimal',
+        confirmLabel: 'Save'
+      })
+      if (next === null) return
+      const lvl = Number(next)
+      if (Number.isNaN(lvl)) {
+        toast('Enter a valid level')
+        return
+      }
+      await patchExercise(ex.id, { level: lvl })
+    }
+    return
+  }
+
+  const otherUnit: WeightUnit = ex.weightUnit === 'kg' ? 'lb' : 'kg'
+  const action = await askActions({
+    title: ex.name,
+    message: 'What do you want to change?',
+    actions: [
+      { id: 'name', label: 'Edit name' },
+      { id: 'weight', label: 'Edit weight' },
+      { id: 'unit', label: `Switch units to ${otherUnit}` },
+      { id: 'sets', label: 'Edit sets / reps' }
+    ]
+  })
+  if (!action) return
+
+  if (action === 'name') {
+    const next = await askPrompt({
+      title: 'Exercise name',
+      value: ex.name,
+      inputLabel: 'Name',
+      confirmLabel: 'Save'
+    })
+    if (next === null || !next.trim()) return
+    await patchExercise(ex.id, { name: next.trim() })
+    return
+  }
+
+  if (action === 'weight') {
+    const next = await askPrompt({
+      title: 'Weight',
+      message: `Current unit: ${ex.weightUnit}`,
+      value: String(ex.weight),
+      inputLabel: `Weight (${ex.weightUnit})`,
+      inputType: 'number',
+      inputMode: 'decimal',
+      confirmLabel: 'Save'
+    })
+    if (next === null) return
+    const w = Number(next)
+    if (Number.isNaN(w) || w < 0) {
+      toast('Enter a valid weight')
+      return
+    }
+    await patchExercise(ex.id, { weight: w })
+    return
+  }
+
+  if (action === 'unit') {
+    // Relabel only — do not convert the number (fixes wrong-unit mistakes).
+    const ok = await askConfirm({
+      title: `Use ${otherUnit}?`,
+      message: `Keep ${ex.weight} and change the unit from ${ex.weightUnit} to ${otherUnit}. The number is not converted.`,
+      confirmLabel: `Switch to ${otherUnit}`,
+      cancelLabel: 'Cancel'
+    })
+    if (!ok) return
+    await patchExercise(ex.id, { weightUnit: otherUnit })
+    return
+  }
+
+  if (action === 'sets') {
+    const next = await askPrompt({
+      title: 'Sets & reps',
+      message: 'Comma-separated reps per set, e.g. 10, 10, 8',
+      value: ex.sets.map((s) => s.reps).join(', '),
+      inputLabel: 'Reps',
+      confirmLabel: 'Save'
+    })
+    if (next === null) return
+    const reps = next
+      .split(/[,\s]+/)
+      .map((p) => Number(p.trim()))
+      .filter((n) => !Number.isNaN(n) && n > 0)
+    if (!reps.length) {
+      toast('Enter at least one rep count')
+      return
+    }
+    await patchExercise(ex.id, {
+      sets: reps.map((r, i) => ({ reps: r, sortOrder: i }))
+    })
+  }
 }
 
 async function editDate() {
@@ -192,6 +376,35 @@ async function removeWorkout() {
   color: var(--brand2);
   font-size: 12px;
   font-weight: 700;
+}
+.load-error {
+  margin-top: 12px;
+  font-size: 13px;
+  color: #fbbf24;
+}
+.edit-hint {
+  font-size: 12px;
+  color: var(--dim);
+  margin: -4px 0 12px;
+}
+.ex-item-btn {
+  width: 100%;
+  text-align: left;
+  cursor: pointer;
+  color: inherit;
+  font: inherit;
+}
+.ex-item-btn + .ex-item-btn {
+  margin-top: 8px;
+}
+.ex-item-btn:disabled {
+  opacity: 0.6;
+}
+.ex-edit-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--brand2);
+  flex-shrink: 0;
 }
 .btn-delete {
   width: 100%;
