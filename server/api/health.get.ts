@@ -23,11 +23,15 @@ function resolveVisionLabel(event: Parameters<typeof getPrivateEnv>[0]) {
       Boolean(getPrivateEnv(event, 'CLOUDFLARE_API_TOKEN')))
 
   if (mode === 'mock') return 'mock'
-  if (mode === 'gemini') return hasGemini ? 'gemini' : 'gemini-missing-key'
-  if (mode === 'workers-ai' || mode === 'workers_ai' || mode === 'cloudflare') {
-    return hasWorkersAi ? 'workers-ai' : 'workers-ai-missing'
+  if (mode === 'gemini') {
+    if (!hasGemini) return 'gemini-missing-key'
+    return hasWorkersAi ? 'gemini|fallback:workers-ai' : 'gemini'
   }
-  if (hasGemini) return 'gemini'
+  if (mode === 'workers-ai' || mode === 'workers_ai' || mode === 'cloudflare') {
+    if (!hasWorkersAi) return 'workers-ai-missing'
+    return hasGemini ? 'workers-ai|fallback:gemini' : 'workers-ai'
+  }
+  if (hasGemini) return hasWorkersAi ? 'gemini|fallback:workers-ai' : 'gemini'
   if (hasWorkersAi) return 'workers-ai'
   return 'mock'
 }

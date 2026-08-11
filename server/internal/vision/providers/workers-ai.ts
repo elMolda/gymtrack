@@ -34,15 +34,21 @@ function extractText(result: unknown): string {
   throw new Error('Workers AI response missing text')
 }
 
+/**
+ * Llama 3.2 Vision on Workers AI expects `messages` + a top-level `image`
+ * (data URL or raw base64) — not OpenAI-style multimodal content parts.
+ * @see https://developers.cloudflare.com/workers-ai/guides/tutorials/llama-vision-tutorial/
+ */
 async function workersAiGenerate(
   run: WorkersAiRun,
   model: string,
   prompt: string,
   input: VisionImageInput
 ) {
-  const { dataUrl, mime } = stripDataUrl(input.imageBase64)
+  const { data, dataUrl, mime } = stripDataUrl(input.imageBase64)
   const mimeType = input.mimeType || mime
-  const imageUrl = dataUrl.startsWith('data:') ? dataUrl : `data:${mimeType};base64,${input.imageBase64}`
+  const image =
+    dataUrl.startsWith('data:') ? dataUrl : `data:${mimeType};base64,${data || input.imageBase64}`
 
   const result = await run(model, {
     messages: [
@@ -53,12 +59,10 @@ async function workersAiGenerate(
       },
       {
         role: 'user',
-        content: [
-          { type: 'text', text: prompt },
-          { type: 'image_url', image_url: { url: imageUrl } }
-        ]
+        content: prompt
       }
     ],
+    image,
     temperature: 0.2,
     max_tokens: 512
   })

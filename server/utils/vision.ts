@@ -7,7 +7,12 @@ import {
   DEFAULT_WORKERS_AI_MODEL,
   type WorkersAiRun
 } from '../internal/vision/providers/workers-ai'
-import type { VisionProvider } from '../internal/vision/types'
+import type {
+  EquipmentDetection,
+  VisionImageInput,
+  VisionProvider,
+  WeightDetection
+} from '../internal/vision/types'
 
 export type {
   EquipmentDetection,
@@ -64,37 +69,75 @@ function workersAiAvailable(event?: H3Event): boolean {
   return Boolean(resolveWorkersAiRun(event))
 }
 
+/** Try primary; on failure use fallback so a single upstream outage doesn't block workouts. */
+function withFallback(primary: VisionProvider, fallback: VisionProvider | null): VisionProvider {
+  if (!fallback || fallback.name === primary.name) return primary
+
+  return {
+    name: `${primary.name}|fallback:${fallback.name}`,
+    async detectEquipment(input: VisionImageInput): Promise<EquipmentDetection> {
+      try {
+        return await primary.detectEquipment(input)
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err)
+        console.error(`[vision] ${primary.name} failed, trying ${fallback.name}:`, message)
+        return await fallback.detectEquipment(input)
+      }
+    },
+    async detectWeight(input: VisionImageInput): Promise<WeightDetection> {
+      try {
+        return await primary.detectWeight(input)
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err)
+        console.error(`[vision] ${primary.name} failed, trying ${fallback.name}:`, message)
+        return await fallback.detectWeight(input)
+      }
+    }
+  }
+}
+
+function buildGemini(event?: H3Event): VisionProvider | null {
+  const geminiKey = getPrivateEnv(event, 'GEMINI_API_KEY')
+  if (!geminiKey) return null
+  const geminiModel = getPrivateEnv(event, 'GEMINI_MODEL') || 'gemini-flash-latest'
+  return createGeminiVisionProvider(geminiKey, geminiModel)
+}
+
+function buildWorkersAi(event?: H3Event): VisionProvider | null {
+  const run = resolveWorkersAiRun(event)
+  if (!run) return null
+  const workersModel = getPrivateEnv(event, 'WORKERS_AI_MODEL') || DEFAULT_WORKERS_AI_MODEL
+  return createWorkersAiVisionProvider(run, workersModel)
+}
+
 /**
  * Resolve the vision provider behind a stable facade.
  * VISION_PROVIDER=auto|gemini|workers-ai|mock (default auto).
+ * Gemini and Workers AI fall back to each other when both are configured.
  */
 export function getVisionProvider(event?: H3Event): VisionProvider {
   const mode = (getPrivateEnv(event, 'VISION_PROVIDER') || 'auto').toLowerCase()
-  const geminiKey = getPrivateEnv(event, 'GEMINI_API_KEY')
-  const geminiModel = getPrivateEnv(event, 'GEMINI_MODEL') || 'gemini-flash-latest'
-  const workersModel = getPrivateEnv(event, 'WORKERS_AI_MODEL') || DEFAULT_WORKERS_AI_MODEL
+  const gemini = buildGemini(event)
+  const workers = buildWorkersAi(event)
 
   if (mode === 'mock') return createMockVisionProvider()
 
   if (mode === 'gemini') {
-    if (!geminiKey) throw new Error('GEMINI_API_KEY is required when VISION_PROVIDER=gemini')
-    return createGeminiVisionProvider(geminiKey, geminiModel)
+    if (!gemini) throw new Error('GEMINI_API_KEY is required when VISION_PROVIDER=gemini')
+    return withFallback(gemini, workers)
   }
 
   if (mode === 'workers-ai' || mode === 'workers_ai' || mode === 'cloudflare') {
-    const run = resolveWorkersAiRun(event)
-    if (!run) {
+    if (!workers) {
       throw new Error(
         'Workers AI is not configured. Add an AI binding, or set CLOUDFLARE_ACCOUNT_ID + CLOUDFLARE_API_TOKEN.'
       )
     }
-    return createWorkersAiVisionProvider(run, workersModel)
+    return withFallback(workers, gemini)
   }
 
   // auto: Gemini key → Gemini; else Workers AI if available; else mock
-  if (geminiKey) return createGeminiVisionProvider(geminiKey, geminiModel)
-  if (workersAiAvailable(event)) {
-    return createWorkersAiVisionProvider(resolveWorkersAiRun(event)!, workersModel)
-  }
+  if (gemini) return withFallback(gemini, workers)
+  if (workers) return workers
   return createMockVisionProvider()
 }

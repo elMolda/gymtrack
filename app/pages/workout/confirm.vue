@@ -4,12 +4,12 @@
       <button class="btn-icon" @click="navigateTo('/workout')">
         <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/></svg>
       </button>
-      <h2 class="title">Confirm Detection</h2>
+      <h2 class="title">{{ pending?.manual || pending?.provider === 'manual' ? 'Log Exercise' : 'Confirm Detection' }}</h2>
     </div>
 
     <div class="scroll pad scroll-pad" style="padding-top:16px">
-      <div class="photo-preview">
-        <img v-if="pending?.photo" :src="pending.photo" alt="Captured">
+      <div v-if="pending?.photo" class="photo-preview">
+        <img :src="pending.photo" alt="Captured">
       </div>
 
       <div class="detect-card">
@@ -24,9 +24,20 @@
       <div v-if="needsWeightPhoto" class="warn-card">
         <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
         <div>
-          <p class="warn-title">Weight not detected</p>
-          <p class="warn-sub">Take a photo showing the weight plates or stack</p>
-          <button class="btn-warn" @click="navigateTo('/workout/camera?mode=weight')">Take Weight Photo</button>
+          <p class="warn-title">{{ pending?.manual ? 'Enter weight' : 'Weight not detected' }}</p>
+          <p class="warn-sub">
+            {{
+              pending?.manual
+                ? 'Type the weight, or take a photo of the plates/stack'
+                : 'Take a photo showing the weight plates or stack, or enter it manually'
+            }}
+          </p>
+          <div class="warn-actions">
+            <button class="btn-warn" type="button" @click="editWeight">Enter Weight</button>
+            <button class="btn-warn btn-warn-secondary" type="button" @click="navigateTo('/workout/camera?mode=weight')">
+              Take Weight Photo
+            </button>
+          </div>
         </div>
       </div>
 
@@ -93,10 +104,10 @@
     </div>
 
     <div class="sticky-foot">
-      <button class="btn btn-brand" :disabled="!canConfirm" @click="confirm">
+      <button class="btn btn-brand" :disabled="needsWeightPhoto ? false : !canConfirm" @click="confirm">
         {{
           needsWeightPhoto
-            ? 'Take Weight Photo First'
+            ? 'Enter Weight to Continue'
             : isCardio
               ? 'Confirm & Log Session'
               : 'Confirm & Log Sets'
@@ -126,8 +137,10 @@ type Pending = {
   hasWeight: boolean
   confidence?: number
   provider?: string
+  manual?: boolean
 }
 
+const route = useRoute()
 const { toast } = useToast()
 const { askPrompt } = useAppDialog()
 const { addExercise, load } = useActiveWorkout()
@@ -190,6 +203,10 @@ onMounted(async () => {
     return
   }
   const parsed = JSON.parse(raw) as Pending
+  if (route.query.manualWeight === '1') {
+    parsed.manual = true
+    parsed.hasWeight = true
+  }
   if (!parsed.hasWeight || resolveExerciseKind(parsed.name, parsed.hasWeight) === 'cardio') {
     parsed.weight = 0
     parsed.weightUnit = 'kg'
@@ -198,9 +215,9 @@ onMounted(async () => {
   }
   pending.value = parsed
 
-  if (isUnknownName(parsed.name)) {
-    pickerQuery.value = ''
-    pickerOpen.value = true
+  if (isUnknownName(parsed.name) || parsed.manual) {
+    pickerQuery.value = isUnknownName(parsed.name) ? '' : parsed.name
+    pickerOpen.value = isUnknownName(parsed.name)
   }
 
   try {
@@ -265,14 +282,16 @@ async function editWeight() {
   })
   if (next !== null && pending.value && !Number.isNaN(Number(next))) {
     pending.value.weight = Number(next)
+    pending.value.hasWeight = true
     if (!pending.value.weightUnit) pending.value.weightUnit = 'kg'
     persistPending()
   }
 }
 
 function confirm() {
-  if (!pending.value || needsWeightPhoto.value) {
-    navigateTo('/workout/camera?mode=weight')
+  if (!pending.value) return
+  if (needsWeightPhoto.value) {
+    editWeight()
     return
   }
 
@@ -354,5 +373,19 @@ function confirm() {
 }
 .cardio-fields input {
   width: 100%;
+}
+.warn-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+.warn-actions .btn-warn {
+  margin-top: 0;
+}
+.btn-warn-secondary {
+  background: transparent !important;
+  color: #fde68a !important;
+  border: 1px solid rgba(245, 158, 11, 0.45);
 }
 </style>

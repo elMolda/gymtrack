@@ -24,12 +24,28 @@
         <p style="color:#fff;font-weight:600">Analyzing...</p>
         <p style="color:var(--muted);font-size:13px;margin-top:6px">{{ status }}</p>
       </div>
+      <div v-if="detectFailed && !analyzing" class="scan-overlay">
+        <p style="color:#fff;font-weight:600;text-align:center;padding:0 24px">{{ failTitle }}</p>
+        <p style="color:var(--muted);font-size:13px;margin-top:8px;text-align:center;padding:0 28px">{{ failMessage }}</p>
+        <div class="cam-fail-actions">
+          <button type="button" class="btn btn-brand" @click="continueManually">Enter manually</button>
+          <button type="button" class="btn btn-ghost" @click="retryCapture">Try another photo</button>
+        </div>
+      </div>
     </div>
 
     <div class="cam-controls">
       <input ref="fileEl" type="file" accept="image/*" class="hidden" @change="onFile">
       <button class="shutter" :disabled="analyzing" @click="onShutter"><div class="shutter-inner" /></button>
       <button class="gallery-link" :disabled="analyzing" @click="pickSource">Add a photo</button>
+      <button
+        v-if="!analyzing && !detectFailed"
+        type="button"
+        class="gallery-link"
+        @click="continueManually"
+      >
+        Skip — enter manually
+      </button>
     </div>
   </div>
 </template>
@@ -55,8 +71,14 @@ const preview = ref<string | null>(null)
 const hasStream = ref(false)
 const cameraDenied = ref(false)
 const analyzing = ref(false)
+const detectFailed = ref(false)
+const failMessage = ref('Detection failed')
 const status = ref('Detecting exercise')
 let stream: MediaStream | null = null
+
+const failTitle = computed(() =>
+  mode.value === 'weight' ? 'Couldn’t read the weight' : 'Couldn’t identify the equipment'
+)
 
 onMounted(() => {
   requestCamera()
@@ -134,6 +156,7 @@ async function captureFromCamera() {
   try {
     const { dataUrl, mimeType } = await toJpegDataUrl(raw)
     preview.value = dataUrl
+    detectFailed.value = false
     await process(dataUrl, mimeType)
   } catch (e: unknown) {
     toast(fetchErrorMessage(e, 'Could not process photo'))
@@ -146,6 +169,7 @@ async function onFile(e: Event) {
   try {
     status.value = 'Preparing photo...'
     analyzing.value = true
+    detectFailed.value = false
     const { dataUrl, mimeType } = await toJpegDataUrl(file)
     preview.value = dataUrl
     await process(dataUrl, mimeType)
@@ -160,6 +184,7 @@ async function onFile(e: Event) {
 async function process(dataUrl: string, mimeType = 'image/jpeg') {
   stopCamera()
   analyzing.value = true
+  detectFailed.value = false
   status.value = mode.value === 'weight' ? 'Detecting weight...' : 'Detecting exercise...'
   try {
     const res = await $fetch<{
@@ -193,9 +218,55 @@ async function process(dataUrl: string, mimeType = 'image/jpeg') {
       await navigateTo('/workout/confirm')
     }
   } catch (e: unknown) {
-    toast(fetchErrorMessage(e, 'Detection failed'))
+    failMessage.value = fetchErrorMessage(e, 'Detection failed')
+    toast(failMessage.value)
     analyzing.value = false
+    detectFailed.value = true
   }
+}
+
+function retryCapture() {
+  detectFailed.value = false
+  preview.value = null
+  failMessage.value = 'Detection failed'
+  requestCamera()
+}
+
+async function continueManually() {
+  stopCamera()
+  analyzing.value = false
+  detectFailed.value = false
+
+  if (mode.value === 'weight') {
+    const pending = JSON.parse(sessionStorage.getItem('gt_pending_exercise') || '{}')
+    if (!pending.name) {
+      toast('Start from the equipment scan or add an exercise manually')
+      await navigateTo('/workout')
+      return
+    }
+    // Leave weight null so confirm shows the weight card with manual edit
+    pending.hasWeight = true
+    pending.manual = true
+    if (preview.value) pending.weightPhoto = preview.value
+    sessionStorage.setItem('gt_pending_exercise', JSON.stringify(pending))
+    await navigateTo('/workout/confirm?manualWeight=1')
+    return
+  }
+
+  sessionStorage.setItem(
+    'gt_pending_exercise',
+    JSON.stringify({
+      photo: preview.value || '',
+      name: 'Unknown Exercise',
+      weight: null,
+      weightUnit: 'kg',
+      hasWeight: true,
+      confidence: 0,
+      provider: 'manual',
+      manual: true
+    })
+  )
+  await navigateTo('/workout/confirm')
 }
 </script>
 
@@ -213,5 +284,12 @@ async function process(dataUrl: string, mimeType = 'image/jpeg') {
 .cam-denied-btn {
   max-width: 280px;
   margin: 0 auto;
+}
+.cam-fail-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 20px;
+  width: min(280px, calc(100% - 48px));
 }
 </style>

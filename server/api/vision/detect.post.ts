@@ -44,7 +44,7 @@ export default defineEventHandler(async (event) => {
     return { mode, result }
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Vision detection failed'
-    console.error('[vision/detect]', message)
+    console.error('[vision/detect]', { provider: vision.name, mode, message })
     throw createError({
       statusCode: 502,
       statusMessage: message.slice(0, 280)

@@ -23,17 +23,28 @@
 
         <div class="picker-list">
           <p v-if="pending" class="picker-empty">Searching…</p>
-          <p v-else-if="!results.length" class="picker-empty">No matches. Try another spelling.</p>
-          <button
-            v-for="item in results"
-            :key="item.source + ':' + item.name"
-            type="button"
-            class="picker-item"
-            @click="select(item.name)"
-          >
-            <span class="picker-name">{{ item.name }}</span>
-            <span v-if="item.source === 'history'" class="picker-badge">Yours</span>
-          </button>
+          <template v-else>
+            <button
+              v-if="customName"
+              type="button"
+              class="picker-item picker-custom"
+              @click="select(customName)"
+            >
+              <span class="picker-name">Use “{{ customName }}”</span>
+              <span class="picker-badge">Custom</span>
+            </button>
+            <p v-if="!results.length && !customName" class="picker-empty">No matches. Type a name to use it.</p>
+            <button
+              v-for="item in results"
+              :key="item.source + ':' + item.name"
+              type="button"
+              class="picker-item"
+              @click="select(item.name)"
+            >
+              <span class="picker-name">{{ item.name }}</span>
+              <span v-if="item.source === 'history'" class="picker-badge">Yours</span>
+            </button>
+          </template>
         </div>
       </div>
     </div>
@@ -58,6 +69,13 @@ const results = ref<Suggestion[]>([])
 const pending = ref(false)
 const inputEl = ref<HTMLInputElement | null>(null)
 let debounceTimer: ReturnType<typeof setTimeout> | null = null
+
+const customName = computed(() => {
+  const name = query.value.trim()
+  if (name.length < 2) return ''
+  const exact = results.value.some((r) => r.name.toLowerCase() === name.toLowerCase())
+  return exact ? '' : name
+})
 
 watch(
   () => props.open,
@@ -194,5 +212,8 @@ function close() {
   color: var(--dim);
   font-size: 13px;
   padding: 28px 12px;
+}
+.picker-custom .picker-name {
+  color: var(--brand2);
 }
 </style>
