@@ -1,16 +1,22 @@
 import { normalizeWeightUnit, type WeightUnit } from '../../../shared/units'
 
-export const EQUIPMENT_PROMPT = `You are an expert gym equipment OCR assistant. Look at this photo of gym equipment.
+export const EQUIPMENT_PROMPT = `You are an expert gym equipment vision assistant. Look at this photo of gym equipment.
 
-To calculate the exact weight:
-1. Identify the machine mechanism:
-   - Is it a traditional stack with a single inserted pin?
-   - Is it a lever/toggle system with RED (OFF) / GREEN (ON) columns? (If so, look for which yellow lever is flipped towards the GREEN / ON column).
-   - Is it plate-loaded or a digital display?
-2. Check for micro-weights or incremental dials near the top of the stack (e.g., "+5 lb" or "+2.5 lb" knobs/dials).
-3. Calculate the total selected weight by adding the main selected weight + any active incremental dial weight.
+Step 1 — Identify the exercise
+- Return a common English exercise name (e.g. "Leg Extension", "Chest Press", "Treadmill").
 
-Return JSON ONLY with this schema:
+Step 2 — Decide hasWeight (equipment type, NOT whether you can read a number)
+- hasWeight=true: strength / loadable equipment — weight stack with pin, toggle/lever columns, plate-loaded, cables with stack, smith, dumbbells/barbells, machines like leg extension/press/curl, etc.
+- hasWeight=false: cardio / time-based machines only — treadmill, elliptical, bike, rower, stair climber, ski erg, etc.
+- CRITICAL: If this is a strength machine but the selected weight is unclear, out of frame, or unreadable, still set hasWeight=true and weight=null. Do NOT set hasWeight=false just because you cannot read the load.
+
+Step 3 — Read weight only when hasWeight=true
+1. Identify the mechanism: traditional pin stack, RED/OFF vs GREEN/ON toggle levers, plate-loaded, or digital display.
+2. Check micro-weights / incremental dials at the top of the stack (e.g. "+5 lb", "+2.5 lb").
+3. total weight = main selected weight + engaged incremental weight.
+4. If you cannot determine the number confidently, set weight=null and weightUnit=null (keep hasWeight=true).
+
+Return JSON ONLY:
 {
   "exerciseName": "string",
   "weight": number or null,
