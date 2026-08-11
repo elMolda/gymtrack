@@ -61,5 +61,26 @@ export function useActiveWorkout() {
     })
   }
 
-  return { workout, load, save, clear, addExercise }
+  function updateExercise(index: number, patch: Partial<WorkoutExercise>) {
+    const current = workout.value || load()
+    if (!current) return
+    if (index < 0 || index >= current.exercises.length) return
+    const exercises = current.exercises.map((ex, i) => {
+      if (i !== index) return ex
+      return normalizeExercise({ ...ex, ...patch, sortOrder: i })
+    })
+    save({ ...current, exercises })
+  }
+
+  function removeExercise(index: number) {
+    const current = workout.value || load()
+    if (!current) return
+    if (index < 0 || index >= current.exercises.length) return
+    const exercises = current.exercises
+      .filter((_, i) => i !== index)
+      .map((ex, i) => ({ ...ex, sortOrder: i }))
+    save({ ...current, exercises })
+  }
+
+  return { workout, load, save, clear, addExercise, updateExercise, removeExercise }
 }

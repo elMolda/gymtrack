@@ -14,8 +14,16 @@
     </div>
 
     <div class="scroll pad scroll-pad" style="padding-top:16px">
+      <p v-if="exercises.length" class="edit-hint">Tap an exercise to edit or remove it</p>
       <div class="ex-list">
-        <div v-for="(ex, i) in exercises" :key="i" class="ex-item">
+        <button
+          v-for="(ex, i) in exercises"
+          :key="i"
+          type="button"
+          class="ex-item ex-item-btn"
+          :disabled="finishing"
+          @click="editExercise(i)"
+        >
           <div class="info">
             <p class="name">{{ ex.name }}</p>
             <p class="meta">
@@ -23,8 +31,8 @@
               <template v-else>{{ formatWeight(ex.weight, ex.weightUnit) }} · {{ formatExerciseMeta(ex) }}</template>
             </p>
           </div>
-          <span class="num">#{{ i + 1 }}</span>
-        </div>
+          <span class="ex-edit-label">Edit</span>
+        </button>
       </div>
 
       <button class="snap-btn" :disabled="finishing" @click="navigateTo('/workout/camera?mode=equipment')">
@@ -39,12 +47,12 @@
 </template>
 
 <script setup lang="ts">
-import { formatExerciseMeta } from '#shared/types'
-import { formatWeight } from '#shared/units'
+import { formatExerciseMeta, resolveExerciseKind } from '#shared/types'
+import { formatWeight, type WeightUnit } from '#shared/units'
 
 const { toast } = useToast()
-const { askConfirm } = useAppDialog()
-const { workout, load, clear } = useActiveWorkout()
+const { askConfirm, askPrompt, askActions } = useAppDialog()
+const { workout, load, clear, updateExercise, removeExercise } = useActiveWorkout()
 
 const timer = ref('00:00')
 const finishing = ref(false)
@@ -85,6 +93,190 @@ function addManually() {
   navigateTo('/workout/confirm')
 }
 
+async function editExercise(index: number) {
+  if (finishing.value) return
+  const ex = exercises.value[index]
+  if (!ex) return
+
+  if (ex.kind === 'cardio') {
+    const action = await askActions({
+      title: ex.name,
+      message: 'What do you want to change?',
+      actions: [
+        { id: 'name', label: 'Edit name' },
+        { id: 'time', label: 'Edit time' },
+        { id: 'level', label: 'Edit level' },
+        { id: 'remove', label: 'Remove exercise', danger: true }
+      ]
+    })
+    if (!action) return
+
+    if (action === 'remove') {
+      await confirmRemove(index, ex.name)
+      return
+    }
+
+    if (action === 'name') {
+      const next = await askPrompt({
+        title: 'Exercise name',
+        value: ex.name,
+        inputLabel: 'Name',
+        confirmLabel: 'Save'
+      })
+      if (next === null || !next.trim()) return
+      const name = next.trim()
+      updateExercise(index, { name, kind: resolveExerciseKind(name) })
+      toast('Exercise updated')
+      return
+    }
+
+    if (action === 'time') {
+      const mins = Math.floor((ex.durationSec || 0) / 60)
+      const next = await askPrompt({
+        title: 'Session time',
+        message: 'Enter total minutes',
+        value: String(mins || 20),
+        inputLabel: 'Minutes',
+        inputType: 'number',
+        inputMode: 'numeric',
+        confirmLabel: 'Save'
+      })
+      if (next === null) return
+      const m = Number(next)
+      if (Number.isNaN(m) || m < 0) {
+        toast('Enter a valid time')
+        return
+      }
+      updateExercise(index, { durationSec: Math.round(m * 60) })
+      toast('Exercise updated')
+      return
+    }
+
+    if (action === 'level') {
+      const next = await askPrompt({
+        title: 'Level',
+        value: String(ex.level ?? 0),
+        inputLabel: 'Level',
+        inputType: 'number',
+        inputMode: 'decimal',
+        confirmLabel: 'Save'
+      })
+      if (next === null) return
+      const lvl = Number(next)
+      if (Number.isNaN(lvl)) {
+        toast('Enter a valid level')
+        return
+      }
+      updateExercise(index, { level: lvl })
+      toast('Exercise updated')
+    }
+    return
+  }
+
+  const otherUnit: WeightUnit = ex.weightUnit === 'kg' ? 'lb' : 'kg'
+  const action = await askActions({
+    title: ex.name,
+    message: 'What do you want to change?',
+    actions: [
+      { id: 'name', label: 'Edit name' },
+      { id: 'weight', label: 'Edit weight' },
+      { id: 'unit', label: `Switch units to ${otherUnit}` },
+      { id: 'sets', label: 'Edit sets / reps' },
+      { id: 'remove', label: 'Remove exercise', danger: true }
+    ]
+  })
+  if (!action) return
+
+  if (action === 'remove') {
+    await confirmRemove(index, ex.name)
+    return
+  }
+
+  if (action === 'name') {
+    const next = await askPrompt({
+      title: 'Exercise name',
+      value: ex.name,
+      inputLabel: 'Name',
+      confirmLabel: 'Save'
+    })
+    if (next === null || !next.trim()) return
+    const name = next.trim()
+    updateExercise(index, { name, kind: resolveExerciseKind(name) })
+    toast('Exercise updated')
+    return
+  }
+
+  if (action === 'weight') {
+    const next = await askPrompt({
+      title: 'Weight',
+      message: `Current unit: ${ex.weightUnit}`,
+      value: String(ex.weight),
+      inputLabel: `Weight (${ex.weightUnit})`,
+      inputType: 'number',
+      inputMode: 'decimal',
+      confirmLabel: 'Save'
+    })
+    if (next === null) return
+    const w = Number(next)
+    if (Number.isNaN(w) || w < 0) {
+      toast('Enter a valid weight')
+      return
+    }
+    updateExercise(index, { weight: w })
+    toast('Exercise updated')
+    return
+  }
+
+  if (action === 'unit') {
+    const ok = await askConfirm({
+      title: `Use ${otherUnit}?`,
+      message: `Keep ${ex.weight} and change the unit from ${ex.weightUnit} to ${otherUnit}. The number is not converted.`,
+      confirmLabel: `Switch to ${otherUnit}`,
+      cancelLabel: 'Cancel'
+    })
+    if (!ok) return
+    updateExercise(index, { weightUnit: otherUnit })
+    toast('Exercise updated')
+    return
+  }
+
+  if (action === 'sets') {
+    const next = await askPrompt({
+      title: 'Sets & reps',
+      message: 'Comma-separated reps per set, e.g. 10, 10, 8',
+      value: ex.sets.map((s) => s.reps).join(', '),
+      inputLabel: 'Reps',
+      confirmLabel: 'Save'
+    })
+    if (next === null) return
+    const reps = next
+      .split(/[,\s]+/)
+      .map((p) => Number(p.trim()))
+      .filter((n) => !Number.isNaN(n) && n > 0)
+    if (!reps.length) {
+      toast('Enter at least one rep count')
+      return
+    }
+    updateExercise(index, {
+      sets: reps.map((r, i) => ({ reps: r, sortOrder: i }))
+    })
+    toast('Exercise updated')
+  }
+}
+
+async function confirmRemove(index: number, name: string) {
+  const ok = await askConfirm({
+    title: 'Remove exercise?',
+    message: `Remove “${name}” from this workout.`,
+    confirmLabel: 'Remove',
+    cancelLabel: 'Keep',
+    danger: true
+  })
+  if (!ok) return
+  removeExercise(index)
+  toast('Exercise removed')
+}
+
 async function cancel() {
   if (finishing.value) return
   if (exercises.value.length) {
@@ -114,7 +306,7 @@ async function finish() {
   const durationMs = Date.now() - new Date(active.startedAt).getTime()
   // Never POST inline camera data-URLs — they can exceed Workers limits and reload the tab
   // mid-finish (active workout clears / home bounce, no summary).
-  const exercises = active.exercises.map((ex) => ({
+  const payloadExercises = active.exercises.map((ex) => ({
     ...ex,
     photoUrl:
       typeof ex.photoUrl === 'string' && ex.photoUrl.startsWith('data:') ? null : ex.photoUrl
@@ -127,7 +319,7 @@ async function finish() {
         startedAt: active.startedAt,
         finishedAt,
         durationMs,
-        exercises
+        exercises: payloadExercises
       }
     })
     if (!saved?.id) {
@@ -150,3 +342,30 @@ async function finish() {
   }
 }
 </script>
+
+<style scoped>
+.edit-hint {
+  font-size: 12px;
+  color: var(--dim);
+  margin: 0 0 12px;
+}
+.ex-item-btn {
+  width: 100%;
+  text-align: left;
+  cursor: pointer;
+  color: inherit;
+  font: inherit;
+}
+.ex-item-btn + .ex-item-btn {
+  margin-top: 8px;
+}
+.ex-item-btn:disabled {
+  opacity: 0.6;
+}
+.ex-edit-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--brand2);
+  flex-shrink: 0;
+}
+</style>
