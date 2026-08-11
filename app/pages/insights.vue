@@ -4,7 +4,7 @@
       <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px">
         <div>
           <h2 class="title">Your Progress</h2>
-          <p class="subtitle">Your fitness story, told by the numbers</p>
+          <p class="subtitle">Specific signals — not generic copy</p>
         </div>
         <div class="unit-toggle" role="group" aria-label="Display unit">
           <button type="button" :class="{ active: displayUnit === 'kg' }" @click="changeUnit('kg')">kg</button>
@@ -22,52 +22,119 @@
       <template v-else>
         <div class="story-card">
           <p class="story-tag">Your Story</p>
-          <p>{{ insights.story }}</p>
-        </div>
-
-        <div class="ins-grid">
-          <div class="ins-card">
-            <p class="il">Total Volume</p>
-            <p class="iv">{{ insights.totalVolume.toLocaleString() }} {{ insights.displayUnit }}</p>
-            <p class="ic" :class="{ down: insights.volumeChangePct < 0 }">
-              {{ insights.volumeChangePct >= 0 ? '↑' : '↓' }} {{ Math.abs(insights.volumeChangePct) }}% vs earlier
-            </p>
-          </div>
-          <div class="ins-card">
-            <p class="il">Avg. Workout</p>
-            <p class="iv">{{ formatDuration(insights.avgDurationMs) }}</p>
-          </div>
-          <div class="ins-card">
-            <p class="il">Strongest Lift</p>
-            <p class="iv" style="font-size:15px">
-              {{ insights.strongestLift ? `${insights.strongestLift.name} (${formatWeight(insights.strongestLift.weight, insights.strongestLift.unit)})` : '—' }}
-            </p>
-          </div>
-          <div class="ins-card">
-            <p class="il">Consistency</p>
-            <p class="iv">{{ insights.workoutCount }} workouts</p>
-          </div>
-        </div>
-
-        <div class="chart-card">
-          <h4>Volume Over Time ({{ insights.displayUnit }})</h4>
-          <div class="chart-bars">
-            <div v-for="(v, i) in insights.volumes" :key="i" class="chart-col">
-              <div class="chart-bar" :style="{ height: barHeight(v) + '%' }" />
-              <span>W{{ i + 1 }}</span>
+          <p class="story-headline">{{ insights.story.headline }}</p>
+          <div v-if="insights.story.beats.length" class="beats">
+            <div v-for="(beat, i) in insights.story.beats" :key="i" class="beat">
+              <span class="beat-dot" :class="{ warn: beat.warn }" />
+              <div>
+                <p class="beat-label">{{ beat.label }}</p>
+                <p class="beat-detail">{{ beat.detail }}</p>
+              </div>
             </div>
           </div>
         </div>
 
+        <div class="ins-grid">
+          <div class="ins-card">
+            <p class="il">Workouts · last 7 days</p>
+            <p class="iv">{{ insights.snapshot.workoutsLast7Days }}</p>
+            <p
+              class="ic"
+              :class="{
+                down: insights.snapshot.workoutsLast7Days < insights.snapshot.workoutsPrior7Days,
+                muted: insights.snapshot.workoutsPrior7Days === 0 && insights.snapshot.workoutsLast7Days === 0
+              }"
+            >
+              <template v-if="insights.snapshot.workoutsPrior7Days === 0">
+                {{ insights.snapshot.workoutsLast7Days > 0 ? 'No sessions in the prior 7 days' : 'No recent sessions' }}
+              </template>
+              <template v-else>
+                {{ insights.snapshot.workoutsLast7Days >= insights.snapshot.workoutsPrior7Days ? '↑' : '↓' }}
+                from {{ insights.snapshot.workoutsPrior7Days }} in the prior 7 days
+              </template>
+            </p>
+          </div>
+          <div class="ins-card">
+            <p class="il">Last session vs usual</p>
+            <p class="iv">
+              <template v-if="insights.snapshot.lastSessionVsUsualPct == null">—</template>
+              <template v-else>
+                {{ insights.snapshot.lastSessionVsUsualPct >= 0 ? '+' : '' }}{{ insights.snapshot.lastSessionVsUsualPct }}%
+              </template>
+            </p>
+            <p class="ic muted">Usual = avg of your previous 4 sessions</p>
+          </div>
+          <div class="ins-card">
+            <p class="il">Heaviest lift</p>
+            <p class="iv" style="font-size:15px">
+              {{ insights.snapshot.heaviestLift?.name || '—' }}
+            </p>
+            <p v-if="insights.snapshot.heaviestLift" class="ic muted">
+              {{ formatWeight(insights.snapshot.heaviestLift.weight, insights.snapshot.heaviestLift.unit) }}
+            </p>
+          </div>
+          <div class="ins-card">
+            <p class="il">Strongest group lately</p>
+            <p class="iv" style="font-size:15px">
+              {{ insights.snapshot.strongestGroup?.label || '—' }}
+            </p>
+            <p v-if="insights.snapshot.strongestGroup" class="ic">Best recent gains</p>
+          </div>
+        </div>
+
         <div class="chart-card">
-          <h4>Exercise Progression</h4>
-          <div class="prog-list">
-            <div v-for="p in insights.progression" :key="p.name" class="prog-item">
-              <div class="pi-info">
-                <p class="pi-name">{{ p.name }}</p>
-                <p class="pi-meta">{{ p.firstWeight }} → {{ p.lastWeight }} {{ p.unit }} · {{ p.sessions }} sessions</p>
+          <h4>Volume vs your baseline</h4>
+          <p class="chart-sub">100% = your median session. Bars above/below show real change.</p>
+          <div class="chart-bars">
+            <div class="chart-baseline"><span>100%</span></div>
+            <div v-for="(v, i) in insights.volumes" :key="i" class="chart-col">
+              <div
+                class="chart-bar"
+                :class="{ below: v.relative < 100 }"
+                :style="{ height: relativeBarHeight(v.relative) + '%' }"
+                :title="`${v.relative}% of baseline`"
+              />
+              <span>{{ chartDayLabel(v.label) }}</span>
+            </div>
+          </div>
+        </div>
+
+        <p class="section-title">By muscle group</p>
+        <div class="muscle-list">
+          <div
+            v-for="g in insights.muscleGroups"
+            :key="g.id"
+            class="muscle-card"
+            :class="{ open: openGroups.has(g.id) }"
+          >
+            <button
+              type="button"
+              class="muscle-head"
+              :aria-expanded="openGroups.has(g.id)"
+              @click="toggleGroup(g.id)"
+            >
+              <div class="muscle-icon">{{ g.short }}</div>
+              <div class="muscle-info">
+                <p class="muscle-name">{{ g.label }}</p>
+                <p class="muscle-meta">{{ g.meta }}</p>
               </div>
-              <span class="pi-badge" :class="{ stable: !p.improved }">{{ p.improved ? '↑ Progress' : 'Stable' }}</span>
+              <svg class="muscle-spark" viewBox="0 0 56 28" aria-hidden="true">
+                <polyline :points="sparkPoints(g.spark)" />
+              </svg>
+              <span class="badge" :class="g.badge">{{ badgeText(g.badge) }}</span>
+              <svg class="chev" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
+            </button>
+            <div class="muscle-body">
+              <div v-for="ex in g.exercises" :key="ex.name" class="prog-item">
+                <div class="pi-info">
+                  <p class="pi-name">{{ ex.name }}</p>
+                  <p class="pi-meta">{{ exerciseMeta(ex) }}</p>
+                </div>
+                <span class="badge" :class="ex.improved ? 'up' : 'stable'">
+                  {{ ex.improved ? `↑ ${ex.changePct > 0 ? ex.changePct + '%' : 'Progress'}` : 'Stable' }}
+                </span>
+              </div>
+              <p v-if="!g.exercises.length" class="muscle-empty">No exercise detail yet</p>
             </div>
           </div>
         </div>
@@ -79,8 +146,7 @@
 </template>
 
 <script setup lang="ts">
-import type { InsightsPayload } from '#shared/types'
-import { formatDuration } from '#shared/types'
+import type { InsightsExerciseProgress, InsightsPayload } from '#shared/types'
 import { formatWeight, type WeightUnit } from '#shared/units'
 
 const { user, setDisplayUnit } = useAppUser()
@@ -90,9 +156,56 @@ const { data, refresh } = await useFetch<{ insights: InsightsPayload | null }>('
 const insights = computed(() => data.value?.insights)
 const displayUnit = computed(() => user.value?.displayWeightUnit || insights.value?.displayUnit || 'kg')
 
-function barHeight(v: number) {
-  const max = Math.max(...(insights.value?.volumes || [1]), 1)
-  return Math.max((v / max) * 100, 4)
+const openGroups = ref(new Set<string>())
+
+function toggleGroup(id: string) {
+  const next = new Set(openGroups.value)
+  if (next.has(id)) next.delete(id)
+  else next.add(id)
+  openGroups.value = next
+}
+
+function relativeBarHeight(relative: number) {
+  return Math.min(92, Math.max(8, 50 + (relative - 100) * 0.7))
+}
+
+function chartDayLabel(label: string) {
+  // "Aug 10" → "10" to keep axis readable
+  const m = label.match(/(\d+)\s*$/)
+  return m ? m[1]! : label
+}
+
+function sparkPoints(values: number[]) {
+  if (!values.length) return ''
+  const w = 56
+  const h = 28
+  const pad = 2
+  const min = Math.min(...values)
+  const max = Math.max(...values)
+  const span = Math.max(max - min, 1)
+  if (values.length === 1) {
+    const y = h - pad - ((values[0]! - min) / span) * (h - pad * 2)
+    return `${pad},${y} ${w - pad},${y}`
+  }
+  return values
+    .map((v, i) => {
+      const x = pad + (i / (values.length - 1)) * (w - pad * 2)
+      const y = h - pad - ((v - min) / span) * (h - pad * 2)
+      return `${x},${y}`
+    })
+    .join(' ')
+}
+
+function badgeText(badge: 'up' | 'stable' | 'quiet') {
+  if (badge === 'up') return '↑ Progress'
+  if (badge === 'quiet') return 'Quiet'
+  return 'Stable'
+}
+
+function exerciseMeta(ex: InsightsExerciseProgress) {
+  const unit = ex.metric === 'minutes' ? 'min' : ex.unit
+  const pct = ex.changePct !== 0 ? ` · ${ex.changePct > 0 ? '+' : ''}${ex.changePct}%` : ''
+  return `${ex.firstWeight} → ${ex.lastWeight} ${unit}${pct} · ${ex.sessions} session${ex.sessions === 1 ? '' : 's'}`
 }
 
 async function changeUnit(unit: WeightUnit) {

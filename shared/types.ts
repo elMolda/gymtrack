@@ -50,23 +50,63 @@ export type LastExerciseHint = {
   level?: number | null
 }
 
+export type InsightsStoryBeat = {
+  label: string
+  detail: string
+  warn?: boolean
+}
+
+export type InsightsVolumePoint = {
+  date: string
+  label: string
+  value: number
+  relative: number
+}
+
+export type InsightsExerciseProgress = {
+  name: string
+  firstWeight: number
+  lastWeight: number
+  /** Display unit for strength; ignored when metric is minutes */
+  unit: WeightUnit
+  metric: 'weight' | 'minutes'
+  sessions: number
+  improved: boolean
+  changePct: number
+}
+
+export type InsightsMuscleGroup = {
+  id: string
+  label: string
+  short: string
+  first: number
+  last: number
+  unit: WeightUnit
+  sessions: number
+  improved: boolean
+  quiet: boolean
+  daysSinceLast: number | null
+  spark: number[]
+  meta: string
+  badge: 'up' | 'stable' | 'quiet'
+  exercises: InsightsExerciseProgress[]
+}
+
 export type InsightsPayload = {
-  story: string
+  story: {
+    headline: string
+    beats: InsightsStoryBeat[]
+  }
   displayUnit: WeightUnit
-  totalVolume: number
-  volumeChangePct: number
-  avgDurationMs: number
-  strongestLift: { name: string; weight: number; unit: WeightUnit } | null
-  workoutCount: number
-  volumes: number[]
-  progression: Array<{
-    name: string
-    firstWeight: number
-    lastWeight: number
-    unit: WeightUnit
-    sessions: number
-    improved: boolean
-  }>
+  snapshot: {
+    workoutsLast7Days: number
+    workoutsPrior7Days: number
+    lastSessionVsUsualPct: number | null
+    heaviestLift: { name: string; weight: number; unit: WeightUnit } | null
+    strongestGroup: { id: string; label: string } | null
+  }
+  volumes: InsightsVolumePoint[]
+  muscleGroups: InsightsMuscleGroup[]
 }
 
 export function formatDuration(ms: number): string {

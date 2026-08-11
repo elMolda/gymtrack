@@ -75,6 +75,8 @@ export const exerciseCatalog = pgTable(
     id: uuid('id').defaultRandom().primaryKey(),
     name: text('name').notNull(),
     nameNormalized: text('name_normalized').notNull(),
+    /** chest | back | shoulders | arms | legs | core | cardio | other */
+    muscleGroup: text('muscle_group').notNull().default('other'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
   },
   (t) => [uniqueIndex('exercise_catalog_name_normalized_idx').on(t.nameNormalized)]

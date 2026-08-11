@@ -1,8 +1,18 @@
 import { and, desc, eq } from 'drizzle-orm'
 import type { ExerciseKind } from '../../../../shared/exerciseKind'
 import { resolveExerciseKind } from '../../../../shared/exerciseKind'
+import {
+  MUSCLE_GROUP_LABELS,
+  MUSCLE_GROUP_SHORT,
+  resolveMuscleGroup,
+  type MuscleGroupId
+} from '../../../../shared/muscleGroup'
 import type {
+  InsightsExerciseProgress,
+  InsightsMuscleGroup,
   InsightsPayload,
+  InsightsStoryBeat,
+  InsightsVolumePoint,
   LastExerciseHint,
   WorkoutExercise,
   WorkoutSummary
@@ -18,6 +28,7 @@ import {
 } from '../../../../shared/units'
 import { db } from '../index'
 import { exerciseSets, exercises, users, workouts } from '../schema'
+import { getCatalogMuscleMap } from './exercises'
 
 function num(v: string | number | null | undefined): number {
   if (v === null || v === undefined) return 0
@@ -370,89 +381,471 @@ export async function getLastExerciseHint(
   return null
 }
 
+function dayStartMs(d: Date): number {
+  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate())
+}
+
+function daysBetween(later: Date, earlier: Date): number {
+  return Math.floor((dayStartMs(later) - dayStartMs(earlier)) / 86_400_000)
+}
+
+function formatChartLabel(iso: string): string {
+  const d = new Date(iso)
+  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
+}
+
+function median(values: number[]): number {
+  if (!values.length) return 0
+  const sorted = [...values].sort((a, b) => a - b)
+  const mid = Math.floor(sorted.length / 2)
+  if (sorted.length % 2 === 0) {
+    return (sorted[mid - 1]! + sorted[mid]!) / 2
+  }
+  return sorted[mid]!
+}
+
+function buildStory(input: {
+  displayUnit: WeightUnit
+  workoutsLast7: number
+  workoutsPrior7: number
+  pr: { name: string; delta: number; weight: number } | null
+  bestGroup: InsightsMuscleGroup | null
+  neglected: InsightsMuscleGroup | null
+  lastVsUsual: number | null
+  workoutCount: number
+  heaviest: { name: string; weight: number } | null
+}): InsightsPayload['story'] {
+  const candidates: Array<{ score: number; headline: string; beat: InsightsStoryBeat }> = []
+
+  if (input.pr && input.pr.delta > 0) {
+    candidates.push({
+      score: 100,
+      headline: `New heaviest: ${input.pr.name} ${formatWeight(input.pr.weight, input.displayUnit)}`,
+      beat: {
+        label: 'New PR this week',
+        detail: `${input.pr.name} up ${formatWeight(input.pr.delta, input.displayUnit)} from your previous best`
+      }
+    })
+  }
+
+  if (input.bestGroup && input.bestGroup.improved && input.bestGroup.sessions >= 2) {
+    const topEx = input.bestGroup.exercises.find((e) => e.improved) || input.bestGroup.exercises[0]
+    const plural = ['legs', 'shoulders', 'arms'].includes(input.bestGroup.id)
+    const verb = plural ? 'are' : 'is'
+    const gain =
+      topEx && topEx.metric === 'weight'
+        ? ` — ${topEx.name} +${formatWeight(topEx.lastWeight - topEx.firstWeight, input.displayUnit)}`
+        : topEx
+          ? ` — ${topEx.name} +${topEx.lastWeight - topEx.firstWeight} min`
+          : ''
+    candidates.push({
+      score: 90,
+      headline: `${input.bestGroup.label} ${verb} moving${gain}`,
+      beat: {
+        label: 'Best group lately',
+        detail: `${input.bestGroup.label} ${input.bestGroup.first} → ${input.bestGroup.last} ${input.bestGroup.id === 'cardio' ? 'min' : input.displayUnit} over ${input.bestGroup.sessions} sessions${topEx ? ` (${topEx.name})` : ''}`
+      }
+    })
+  }
+
+  if (input.workoutsLast7 > 0) {
+    const prior = input.workoutsPrior7
+    const detail =
+      prior === 0
+        ? 'No sessions in the prior 7 days — strong start'
+        : input.workoutsLast7 > prior
+          ? `Up from ${prior} in the prior 7 days`
+          : input.workoutsLast7 === prior
+            ? `Same pace as the prior 7 days`
+            : `Down from ${prior} in the prior 7 days`
+    candidates.push({
+      score: input.workoutsLast7 > prior ? 80 : 55,
+      headline: `${input.workoutsLast7} workout${input.workoutsLast7 === 1 ? '' : 's'} in the last 7 days`,
+      beat: {
+        label: `${input.workoutsLast7} workout${input.workoutsLast7 === 1 ? '' : 's'} · last 7 days`,
+        detail
+      }
+    })
+  }
+
+  if (input.neglected && input.neglected.daysSinceLast != null && input.neglected.daysSinceLast >= 14) {
+    const lastEx = input.neglected.exercises[0]?.name
+    candidates.push({
+      score: 70,
+      headline: `${input.neglected.label} has gone quiet`,
+      beat: {
+        label: `${input.neglected.label} is quiet`,
+        detail: `No ${input.neglected.label.toLowerCase()} work in ${input.neglected.daysSinceLast} days${lastEx ? ` — last was ${lastEx}` : ''}`,
+        warn: true
+      }
+    })
+  }
+
+  if (input.lastVsUsual != null && Math.abs(input.lastVsUsual) >= 5) {
+    const up = input.lastVsUsual > 0
+    candidates.push({
+      score: 60,
+      headline: up
+        ? `Last session was ${input.lastVsUsual}% above your usual`
+        : `Last session was ${Math.abs(input.lastVsUsual)}% below your usual`,
+      beat: {
+        label: 'Last session vs usual',
+        detail: 'Usual = average volume of your previous 4 sessions'
+      }
+    })
+  }
+
+  if (!candidates.length) {
+    const lift = input.heaviest
+      ? `Heaviest lift: ${input.heaviest.name} at ${formatWeight(input.heaviest.weight, input.displayUnit)}`
+      : `${input.workoutCount} workouts logged`
+    return {
+      headline: lift,
+      beats: [
+        {
+          label: `${input.workoutCount} workouts`,
+          detail: 'Keep logging — more specific signals unlock as you train'
+        }
+      ]
+    }
+  }
+
+  candidates.sort((a, b) => b.score - a.score)
+  const headline = candidates[0]!.headline
+  const beats = candidates.slice(0, 3).map((c) => c.beat)
+  // Deduplicate if headline beat already covered — keep distinct labels
+  const seen = new Set<string>()
+  const uniqueBeats: InsightsStoryBeat[] = []
+  for (const b of beats) {
+    if (seen.has(b.label)) continue
+    seen.add(b.label)
+    uniqueBeats.push(b)
+  }
+  return { headline, beats: uniqueBeats }
+}
+
 export async function getInsights(userId: string): Promise<InsightsPayload | null> {
   const displayUnit = await getUserDisplayUnit(userId)
+  let catalog = new Map<string, MuscleGroupId>()
+  try {
+    catalog = await getCatalogMuscleMap()
+  } catch {
+    // Catalog / muscle_group column may be unavailable until migrate + seed
+  }
   const all = await listUserWorkouts(userId, 100)
   const workoutsDone = all.filter((w) => w.finishedAt && w.exercises.length > 0)
   if (workoutsDone.length < 2) return null
 
-  const volumesKg = workoutsDone.map((w) => w.volumeKg).reverse()
-  const volumes = volumesKg.map((v) => roundWeight(fromKg(v, displayUnit), 0))
-  const totalVolumeKg = volumesKg.reduce((a, b) => a + b, 0)
-  const half = Math.floor(volumesKg.length / 2)
-  const older = volumesKg.slice(0, half)
-  const recent = volumesKg.slice(half)
-  const olderAvg = older.reduce((a, b) => a + b, 0) / (older.length || 1)
-  const recentAvg = recent.reduce((a, b) => a + b, 0) / (recent.length || 1)
-  const volumeChangePct = olderAvg > 0 ? Math.round(((recentAvg - olderAvg) / olderAvg) * 100) : 0
+  // Chronological oldest → newest
+  const chrono = [...workoutsDone].reverse()
+  const now = new Date()
 
-  const avgDurationMs =
-    workoutsDone.reduce((a, w) => a + (w.durationMs || 0), 0) / workoutsDone.length
-
-  let strongestLift: { name: string; weightKg: number } | null = null
-  const progMap = new Map<string, { weightsKg: number[] }>()
-
-  for (const w of [...workoutsDone].reverse()) {
-    for (const ex of w.exercises) {
-      if (ex.kind === 'cardio') continue
-      const kg = convertWeight(ex.weight, ex.weightUnit, 'kg')
-      if (kg <= 0) continue
-      if (!strongestLift || kg > strongestLift.weightKg) {
-        strongestLift = { name: ex.name, weightKg: kg }
-      }
-      const entry = progMap.get(ex.name) || { weightsKg: [] }
-      entry.weightsKg.push(kg)
-      progMap.set(ex.name, entry)
-    }
-  }
-
-  const progression = [...progMap.entries()].map(([name, data]) => {
-    const firstKg = data.weightsKg[0] || 0
-    const lastKg = data.weightsKg[data.weightsKg.length - 1] || 0
+  // --- Relative volume (last 12 sessions) ---
+  const volumeWindow = chrono.slice(-12)
+  const volumeKgSeries = volumeWindow.map((w) => w.volumeKg)
+  const baselineKg = median(volumeKgSeries.filter((v) => v > 0)) || median(volumeKgSeries) || 1
+  const volumes: InsightsVolumePoint[] = volumeWindow.map((w) => {
+    const value = roundWeight(fromKg(w.volumeKg, displayUnit), 0)
+    const relative = baselineKg > 0 ? Math.round((w.volumeKg / baselineKg) * 100) : 100
+    const iso = w.finishedAt || w.startedAt
     return {
-      name,
-      firstWeight: roundWeight(fromKg(firstKg, displayUnit)),
-      lastWeight: roundWeight(fromKg(lastKg, displayUnit)),
-      unit: displayUnit,
-      sessions: data.weightsKg.length,
-      improved: lastKg > firstKg
+      date: iso,
+      label: formatChartLabel(iso),
+      value,
+      relative
     }
   })
 
-  const n = workoutsDone.length
-  const firstVol = workoutsDone[workoutsDone.length - 1]!.volumeKg
-  const lastVol = workoutsDone[0]!.volumeKg
+  // Snapshot: workouts last 7 / prior 7
+  let workoutsLast7Days = 0
+  let workoutsPrior7Days = 0
+  for (const w of workoutsDone) {
+    const when = new Date(w.finishedAt || w.startedAt)
+    const days = daysBetween(now, when)
+    if (days < 7) workoutsLast7Days++
+    else if (days < 14) workoutsPrior7Days++
+  }
 
-  let story = `You've completed ${n} workouts and you're building real momentum. `
-  if (volumeChangePct > 10) {
-    story += `Your training volume has increased by ${volumeChangePct}% recently — that's serious progress. `
-  } else if (volumeChangePct > 0) {
-    story += `Your volume is steadily climbing. Consistency is paying off. `
-  } else {
-    story += `You're showing up consistently, which is the foundation of all progress. `
+  // Last session vs usual (avg of previous 4)
+  let lastSessionVsUsualPct: number | null = null
+  if (chrono.length >= 2) {
+    const last = chrono[chrono.length - 1]!
+    const prior = chrono.slice(-5, -1)
+    if (prior.length > 0) {
+      const usual = prior.reduce((a, w) => a + w.volumeKg, 0) / prior.length
+      if (usual > 0) {
+        lastSessionVsUsualPct = Math.round(((last.volumeKg - usual) / usual) * 100)
+      }
+    }
   }
-  if (lastVol > firstVol && firstVol > 0) {
-    story += `Compared to your earlier sessions, you're now moving ${Math.round(((lastVol - firstVol) / firstVol) * 100)}% more total weight. `
+
+  // Per-exercise weight history + PR detection
+  type ExHist = {
+    name: string
+    kind: ExerciseKind
+    group: MuscleGroupId
+    weightsKg: number[]
+    dates: string[]
+    durations: number[]
   }
-  if (strongestLift) {
-    story += `Your heaviest lift so far is ${strongestLift.name} at ${formatWeight(fromKg(strongestLift.weightKg, displayUnit), displayUnit)} — keep chasing new PRs!`
+  const progMap = new Map<string, ExHist>()
+  let heaviest: { name: string; weightKg: number } | null = null
+
+  for (const w of chrono) {
+    const when = w.finishedAt || w.startedAt
+    for (const ex of w.exercises) {
+      const group = resolveMuscleGroup(ex.name, catalog)
+      const key = ex.name
+      const entry =
+        progMap.get(key) ||
+        ({
+          name: ex.name,
+          kind: ex.kind,
+          group,
+          weightsKg: [],
+          dates: [],
+          durations: []
+        } satisfies ExHist)
+
+      if (ex.kind === 'cardio') {
+        const dur = ex.durationSec || 0
+        if (dur > 0) {
+          entry.durations.push(dur)
+          entry.dates.push(when)
+        }
+      } else {
+        const kg = convertWeight(ex.weight, ex.weightUnit, 'kg')
+        if (kg > 0) {
+          entry.weightsKg.push(kg)
+          entry.dates.push(when)
+          if (!heaviest || kg > heaviest.weightKg) {
+            heaviest = { name: ex.name, weightKg: kg }
+          }
+        }
+      }
+      progMap.set(key, entry)
+    }
   }
+
+  // PR in last 7 days: last weight for an exercise in last 7 days exceeds all prior sessions
+  let recentPr: { name: string; delta: number; weight: number } | null = null
+  for (const entry of progMap.values()) {
+    if (entry.weightsKg.length < 2) continue
+    const lastKg = entry.weightsKg[entry.weightsKg.length - 1]!
+    const lastDate = entry.dates[entry.dates.length - 1]!
+    if (daysBetween(now, new Date(lastDate)) >= 7) continue
+    const priorMax = Math.max(...entry.weightsKg.slice(0, -1))
+    if (lastKg > priorMax + 0.25) {
+      const deltaDisp = roundWeight(fromKg(lastKg - priorMax, displayUnit))
+      const weightDisp = roundWeight(fromKg(lastKg, displayUnit))
+      if (!recentPr || lastKg - priorMax > convertWeight(recentPr.delta, displayUnit, 'kg')) {
+        recentPr = { name: entry.name, delta: deltaDisp, weight: weightDisp }
+      }
+    }
+  }
+
+  // Muscle group aggregation
+  type GroupAgg = {
+    id: MuscleGroupId
+    sessionLoadsKg: number[] // representative load per session (strength)
+    sessionDates: string[]
+    exercises: Map<string, ExHist>
+  }
+  const groupMap = new Map<MuscleGroupId, GroupAgg>()
+
+  for (const w of chrono) {
+    const when = w.finishedAt || w.startedAt
+    const perGroupMax = new Map<MuscleGroupId, number>()
+    for (const ex of w.exercises) {
+      const group = resolveMuscleGroup(ex.name, catalog)
+      if (ex.kind === 'cardio') {
+        const dur = ex.durationSec || 0
+        if (dur <= 0) continue
+        // Store duration seconds as "load" for cardio-only tracking via separate path
+        const prev = perGroupMax.get(group) || 0
+        // For cardio group use duration; encode as negative sentinel? Better: only strength for spark weight
+        if (group === 'cardio') {
+          perGroupMax.set(group, Math.max(prev, dur))
+        }
+        continue
+      }
+      const kg = convertWeight(ex.weight, ex.weightUnit, 'kg')
+      if (kg <= 0) continue
+      perGroupMax.set(group, Math.max(perGroupMax.get(group) || 0, kg))
+    }
+    for (const [group, load] of perGroupMax) {
+      const agg =
+        groupMap.get(group) ||
+        ({
+          id: group,
+          sessionLoadsKg: [],
+          sessionDates: [],
+          exercises: new Map()
+        } satisfies GroupAgg)
+      agg.sessionLoadsKg.push(load)
+      agg.sessionDates.push(when)
+      groupMap.set(group, agg)
+    }
+  }
+
+  for (const entry of progMap.values()) {
+    const agg =
+      groupMap.get(entry.group) ||
+      ({
+        id: entry.group,
+        sessionLoadsKg: [],
+        sessionDates: [],
+        exercises: new Map()
+      } satisfies GroupAgg)
+    agg.exercises.set(entry.name, entry)
+    groupMap.set(entry.group, agg)
+  }
+
+  const muscleGroups: InsightsMuscleGroup[] = []
+
+  for (const agg of groupMap.values()) {
+    const exercisesList: InsightsExerciseProgress[] = []
+    for (const ex of agg.exercises.values()) {
+      if (ex.kind === 'cardio') {
+        if (ex.durations.length < 1) continue
+        const firstSec = ex.durations[0]!
+        const lastSec = ex.durations[ex.durations.length - 1]!
+        const firstMin = Math.round(firstSec / 60)
+        const lastMin = Math.round(lastSec / 60)
+        const changePct =
+          firstSec > 0 ? Math.round(((lastSec - firstSec) / firstSec) * 100) : 0
+        exercisesList.push({
+          name: ex.name,
+          firstWeight: firstMin,
+          lastWeight: lastMin,
+          unit: displayUnit,
+          metric: 'minutes',
+          sessions: ex.durations.length,
+          improved: lastSec > firstSec,
+          changePct
+        })
+        continue
+      }
+      if (ex.weightsKg.length < 1) continue
+      const firstKg = ex.weightsKg[0]!
+      const lastKg = ex.weightsKg[ex.weightsKg.length - 1]!
+      const firstWeight = roundWeight(fromKg(firstKg, displayUnit))
+      const lastWeight = roundWeight(fromKg(lastKg, displayUnit))
+      const changePct = firstKg > 0 ? Math.round(((lastKg - firstKg) / firstKg) * 100) : 0
+      exercisesList.push({
+        name: ex.name,
+        firstWeight,
+        lastWeight,
+        unit: displayUnit,
+        metric: 'weight',
+        sessions: ex.weightsKg.length,
+        improved: lastKg > firstKg,
+        changePct
+      })
+    }
+
+    exercisesList.sort((a, b) => {
+      if (a.improved !== b.improved) return a.improved ? -1 : 1
+      return b.sessions - a.sessions
+    })
+
+    const isCardioGroup = agg.id === 'cardio'
+    const loads = agg.sessionLoadsKg
+    const spark = loads.map((v) =>
+      isCardioGroup ? Math.round(v / 60) : roundWeight(fromKg(v, displayUnit))
+    )
+    const first = spark[0] || 0
+    const last = spark[spark.length - 1] || 0
+    const sessions = loads.length
+    const improved = sessions >= 2 && last > first
+    const lastDate = agg.sessionDates[agg.sessionDates.length - 1]
+    const daysSinceLast = lastDate ? daysBetween(now, new Date(lastDate)) : null
+    const quiet = daysSinceLast != null && daysSinceLast >= 14
+
+    let badge: InsightsMuscleGroup['badge'] = 'stable'
+    if (quiet) badge = 'quiet'
+    else if (improved) badge = 'up'
+
+    const unitLabel = isCardioGroup ? 'min' : displayUnit
+    let meta: string
+    if (quiet && daysSinceLast != null) {
+      meta = `Last trained ${daysSinceLast} days ago`
+    } else if (sessions >= 1) {
+      meta = `${first} → ${last} ${unitLabel} · ${sessions} session${sessions === 1 ? '' : 's'}`
+    } else {
+      meta = 'No recent data'
+    }
+
+    // Skip empty groups
+    if (!exercisesList.length && !sessions) continue
+
+    muscleGroups.push({
+      id: agg.id,
+      label: MUSCLE_GROUP_LABELS[agg.id],
+      short: MUSCLE_GROUP_SHORT[agg.id],
+      first,
+      last,
+      unit: displayUnit,
+      sessions,
+      improved,
+      quiet,
+      daysSinceLast,
+      spark: spark.length ? spark : [0],
+      meta,
+      badge,
+      exercises: exercisesList
+    })
+  }
+
+  muscleGroups.sort((a, b) => {
+    if (a.quiet !== b.quiet) return a.quiet ? 1 : -1
+    if (a.improved !== b.improved) return a.improved ? -1 : 1
+    const aGain = a.last - a.first
+    const bGain = b.last - b.first
+    if (aGain !== bGain) return bGain - aGain
+    return b.sessions - a.sessions
+  })
+
+  const bestGroup =
+    muscleGroups.find((g) => g.improved && !g.quiet && g.sessions >= 2) || null
+  const neglected =
+    muscleGroups.find((g) => g.quiet && g.sessions >= 1 && g.id !== 'other') || null
+
+  const story = buildStory({
+    displayUnit,
+    workoutsLast7: workoutsLast7Days,
+    workoutsPrior7: workoutsPrior7Days,
+    pr: recentPr,
+    bestGroup,
+    neglected,
+    lastVsUsual: lastSessionVsUsualPct,
+    workoutCount: workoutsDone.length,
+    heaviest: heaviest
+      ? {
+          name: heaviest.name,
+          weight: roundWeight(fromKg(heaviest.weightKg, displayUnit))
+        }
+      : null
+  })
 
   return {
     story,
     displayUnit,
-    totalVolume: roundWeight(fromKg(totalVolumeKg, displayUnit), 0),
-    volumeChangePct,
-    avgDurationMs,
-    strongestLift: strongestLift
-      ? {
-          name: strongestLift.name,
-          weight: roundWeight(fromKg(strongestLift.weightKg, displayUnit)),
-          unit: displayUnit
-        }
-      : null,
-    workoutCount: n,
+    snapshot: {
+      workoutsLast7Days,
+      workoutsPrior7Days,
+      lastSessionVsUsualPct,
+      heaviestLift: heaviest
+        ? {
+            name: heaviest.name,
+            weight: roundWeight(fromKg(heaviest.weightKg, displayUnit)),
+            unit: displayUnit
+          }
+        : null,
+      strongestGroup: bestGroup ? { id: bestGroup.id, label: bestGroup.label } : null
+    },
     volumes,
-    progression
+    muscleGroups
   }
 }
+

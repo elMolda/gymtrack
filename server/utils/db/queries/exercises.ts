@@ -1,10 +1,33 @@
 import { and, desc, eq, ilike, ne, sql } from 'drizzle-orm'
+import {
+  isMuscleGroupId,
+  normalizeExerciseName,
+  type MuscleGroupId
+} from '../../../../shared/muscleGroup'
 import { db } from '../index'
 import { exerciseCatalog, exercises } from '../schema'
 
 export type ExerciseSuggestion = {
   name: string
   source: 'history' | 'catalog'
+}
+
+/** Normalized name → muscle group from the seeded catalog. */
+export async function getCatalogMuscleMap(): Promise<Map<string, MuscleGroupId>> {
+  const rows = await db
+    .select({
+      nameNormalized: exerciseCatalog.nameNormalized,
+      muscleGroup: exerciseCatalog.muscleGroup
+    })
+    .from(exerciseCatalog)
+
+  const map = new Map<string, MuscleGroupId>()
+  for (const row of rows) {
+    const key = normalizeExerciseName(row.nameNormalized)
+    if (!key) continue
+    map.set(key, isMuscleGroupId(row.muscleGroup) ? row.muscleGroup : 'other')
+  }
+  return map
 }
 
 /**
