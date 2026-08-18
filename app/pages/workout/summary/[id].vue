@@ -43,7 +43,7 @@
           type="button"
           class="ex-item ex-item-btn"
           :disabled="savingExercise || !ex.id"
-          @click="editExercise(ex)"
+          @click="openExerciseEditor(ex)"
         >
           <div class="info">
             <p class="name">{{ ex.name }}</p>
@@ -57,6 +57,15 @@
           <span class="ex-edit-label">Edit</span>
         </button>
       </div>
+
+      <ExerciseEditor
+        :open="Boolean(editingExercise)"
+        :exercise="editingExercise"
+        :saving="savingExercise"
+        @close="editingExercise = null"
+        @save="saveEditedExercise"
+        @remove="removeEditedExercise"
+      />
 
       <button class="btn btn-brand" @click="navigateTo('/')">Back to Home</button>
       <button class="btn-delete" type="button" :disabled="deleting" @click="removeWorkout">
@@ -81,12 +90,13 @@ const justSaved = computed(() => route.query.saved === '1')
 const deleting = ref(false)
 const savingDate = ref(false)
 const savingExercise = ref(false)
+const editingExercise = ref<WorkoutExercise | null>(null)
 
 const {
   data,
   error: loadError,
   refresh
-} = await useFetch<{ workout: WorkoutSummary }>(() => `/api/workouts/${id.value}`, {
+} = await useLazyFetch<{ workout: WorkoutSummary }>(() => `/api/workouts/${id.value}`, {
   // Don't throw out of setup on a transient fetch failure — keep the confirmation chrome.
   default: () => null
 })
@@ -125,10 +135,52 @@ async function patchExercise(exerciseId: string, body: Record<string, unknown>) 
       { method: 'PATCH', body }
     )
     data.value = { workout: res.workout }
-    await refresh()
     toast('Exercise updated')
   } catch (e: unknown) {
     toast(fetchErrorMessage(e, 'Failed to update exercise'))
+  } finally {
+    savingExercise.value = false
+  }
+}
+
+function openExerciseEditor(exercise: WorkoutExercise) {
+  if (savingExercise.value || !exercise.id) return
+  editingExercise.value = exercise
+}
+
+async function saveEditedExercise(patch: Partial<WorkoutExercise>) {
+  const exercise = editingExercise.value
+  if (!exercise?.id) return
+  const { id: _id, photoUrl: _photoUrl, sortOrder: _sortOrder, ...body } = {
+    ...patch,
+    sets: patch.sets?.map((set, sortOrder) => ({ reps: set.reps, sortOrder }))
+  }
+  await patchExercise(exercise.id, body)
+  if (!savingExercise.value) editingExercise.value = null
+}
+
+async function removeEditedExercise() {
+  const exercise = editingExercise.value
+  if (!exercise?.id) return
+  const ok = await askConfirm({
+    title: 'Remove exercise?',
+    message: `Remove “${exercise.name}” from this workout.`,
+    confirmLabel: 'Remove',
+    cancelLabel: 'Keep',
+    danger: true
+  })
+  if (!ok) return
+  savingExercise.value = true
+  try {
+    const res = await $fetch<{ workout: WorkoutSummary }>(
+      `/api/workouts/${id.value}/exercises/${exercise.id}`,
+      { method: 'DELETE' }
+    )
+    data.value = { workout: res.workout }
+    editingExercise.value = null
+    toast('Exercise removed')
+  } catch (e: unknown) {
+    toast(fetchErrorMessage(e, 'Failed to remove exercise'))
   } finally {
     savingExercise.value = false
   }
@@ -312,7 +364,6 @@ async function editDate() {
       body: { when: when.toISOString() }
     })
     data.value = { workout: res.workout }
-    await refresh()
     toast('Date updated')
   } catch (e: unknown) {
     toast(fetchErrorMessage(e, 'Failed to update date'))

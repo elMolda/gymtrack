@@ -230,6 +230,9 @@ h2.title{font-size:22px;font-weight:700}
 .summary-stat .sl{font-size:11px;color:var(--muted);margin-top:4px}
 
 /* Insights */
+.loading-state{min-height:180px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px}
+.loading-spinner{width:24px;height:24px;border:3px solid var(--border);border-top-color:var(--brand2);border-radius:50%;animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
 .story-card{background:linear-gradient(160deg,rgba(16,185,129,.14),rgba(16,185,129,.04));
   border:1px solid rgba(16,185,129,.28);border-radius:var(--radius);padding:18px 16px;margin-bottom:16px}
 .story-card .story-tag{color:var(--brand2);font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.08em;margin-bottom:8px}

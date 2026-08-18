@@ -15,7 +15,7 @@ const OPTIONAL = [
 ] as const
 
 function resolveVisionLabel(event: Parameters<typeof getPrivateEnv>[0]) {
-  const mode = (getPrivateEnv(event, 'VISION_PROVIDER') || 'auto').toLowerCase()
+  const mode = (getPrivateEnv(event, 'VISION_PROVIDER') || 'gemini').toLowerCase()
   const hasGemini = Boolean(getPrivateEnv(event, 'GEMINI_API_KEY'))
   const hasWorkersAi =
     Boolean(getCloudflareBinding(event, 'AI')) ||
@@ -53,6 +53,6 @@ export default defineEventHandler((event) => {
     ok,
     present,
     vision: resolveVisionLabel(event),
-    visionProvider: getPrivateEnv(event, 'VISION_PROVIDER') || 'auto'
+    visionProvider: getPrivateEnv(event, 'VISION_PROVIDER') || 'gemini'
   }
 })
