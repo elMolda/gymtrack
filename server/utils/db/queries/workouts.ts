@@ -1,4 +1,4 @@
-import { and, desc, eq } from 'drizzle-orm'
+import { and, desc, eq, inArray } from 'drizzle-orm'
 import type { ExerciseKind } from '../../../../shared/exerciseKind'
 import { resolveExerciseKind } from '../../../../shared/exerciseKind'
 import {
@@ -15,6 +15,7 @@ import type {
   InsightsVolumePoint,
   LastExerciseHint,
   WorkoutExercise,
+  WorkoutListItem,
   WorkoutSummary
 } from '../../../../shared/types'
 import { workoutVolumeKg } from '../../../../shared/types'
@@ -65,68 +66,102 @@ export async function setUserDisplayUnit(userId: string, unit: WeightUnit): Prom
   return normalizeWeightUnit(updated?.displayWeightUnit, unit)
 }
 
-export async function listUserWorkouts(userId: string, limit = 20): Promise<WorkoutSummary[]> {
-  const rows = await db
+type ExerciseRow = typeof exercises.$inferSelect
+type SetRow = typeof exerciseSets.$inferSelect
+
+async function loadWorkoutRows(
+  userId: string,
+  options: { limit?: number; workoutId?: string } = {}
+): Promise<WorkoutSummary[]> {
+  const workoutRows = await db
     .select()
     .from(workouts)
-    .where(eq(workouts.userId, userId))
+    .where(
+      options.workoutId
+        ? and(eq(workouts.id, options.workoutId), eq(workouts.userId, userId))
+        : eq(workouts.userId, userId)
+    )
     .orderBy(desc(workouts.startedAt))
-    .limit(limit)
+    .limit(options.limit ?? 100)
 
-  const result: WorkoutSummary[] = []
-  for (const w of rows) {
-    const detail = await getWorkoutDetail(userId, w.id)
-    if (detail) result.push(detail)
-  }
-  return result
-}
+  if (!workoutRows.length) return []
 
-export async function getWorkoutDetail(userId: string, workoutId: string): Promise<WorkoutSummary | null> {
-  const [w] = await db
-    .select()
-    .from(workouts)
-    .where(and(eq(workouts.id, workoutId), eq(workouts.userId, userId)))
-    .limit(1)
-  if (!w) return null
-
-  const exRows = await db
+  const workoutIds = workoutRows.map((w) => w.id)
+  const exerciseRows = await db
     .select()
     .from(exercises)
-    .where(and(eq(exercises.workoutId, workoutId), eq(exercises.userId, userId)))
+    .where(and(eq(exercises.userId, userId), inArray(exercises.workoutId, workoutIds)))
     .orderBy(exercises.sortOrder)
 
-  const mapped: WorkoutExercise[] = []
-  for (const ex of exRows) {
-    const setRows = await db
-      .select()
-      .from(exerciseSets)
-      .where(and(eq(exerciseSets.exerciseId, ex.id), eq(exerciseSets.userId, userId)))
-      .orderBy(exerciseSets.sortOrder)
+  const exerciseIds = exerciseRows.map((ex) => ex.id)
+  const setRows = exerciseIds.length
+    ? await db
+        .select()
+        .from(exerciseSets)
+        .where(and(eq(exerciseSets.userId, userId), inArray(exerciseSets.exerciseId, exerciseIds)))
+        .orderBy(exerciseSets.sortOrder)
+    : []
 
-    const kind = asKind(ex.kind, ex.name)
-    mapped.push({
+  const setsByExercise = new Map<string, SetRow[]>()
+  for (const set of setRows) {
+    const list = setsByExercise.get(set.exerciseId) || []
+    list.push(set)
+    setsByExercise.set(set.exerciseId, list)
+  }
+
+  const exercisesByWorkout = new Map<string, ExerciseRow[]>()
+  for (const exercise of exerciseRows) {
+    const list = exercisesByWorkout.get(exercise.workoutId) || []
+    list.push(exercise)
+    exercisesByWorkout.set(exercise.workoutId, list)
+  }
+
+  return workoutRows.map((w) => {
+    const mapped: WorkoutExercise[] = (exercisesByWorkout.get(w.id) || []).map((ex) => ({
       id: ex.id,
       name: ex.name,
-      kind,
+      kind: asKind(ex.kind, ex.name),
       weight: num(ex.weightKg),
       weightUnit: normalizeWeightUnit(ex.weightUnit, 'kg'),
       durationSec: ex.durationSec,
       level: ex.level == null ? null : num(ex.level),
       photoUrl: sanitizePhotoUrl(ex.photoUrl),
       sortOrder: ex.sortOrder,
-      sets: setRows.map((s) => ({ id: s.id, reps: s.reps, sortOrder: s.sortOrder }))
-    })
-  }
+      sets: (setsByExercise.get(ex.id) || []).map((s) => ({
+        id: s.id,
+        reps: s.reps,
+        sortOrder: s.sortOrder
+      }))
+    }))
 
-  return {
-    id: w.id,
-    startedAt: w.startedAt.toISOString(),
-    finishedAt: w.finishedAt?.toISOString() ?? null,
-    durationMs: w.durationMs,
-    exerciseCount: mapped.length,
-    volumeKg: Math.round(workoutVolumeKg(mapped)),
-    exercises: mapped
-  }
+    return {
+      id: w.id,
+      startedAt: w.startedAt.toISOString(),
+      finishedAt: w.finishedAt?.toISOString() ?? null,
+      durationMs: w.durationMs,
+      exerciseCount: mapped.length,
+      volumeKg: Math.round(workoutVolumeKg(mapped)),
+      exercises: mapped
+    }
+  })
+}
+
+export async function listUserWorkouts(userId: string, limit = 20): Promise<WorkoutSummary[]> {
+  return loadWorkoutRows(userId, { limit })
+}
+
+export async function listInsightsWorkouts(userId: string, limit = 100): Promise<WorkoutSummary[]> {
+  return loadWorkoutRows(userId, { limit })
+}
+
+export async function listWorkoutSummaries(userId: string, limit = 50): Promise<WorkoutListItem[]> {
+  const workoutsWithDetails = await loadWorkoutRows(userId, { limit })
+  return workoutsWithDetails.map(({ exercises: _exercises, ...summary }) => summary)
+}
+
+export async function getWorkoutDetail(userId: string, workoutId: string): Promise<WorkoutSummary | null> {
+  const [workout] = await loadWorkoutRows(userId, { workoutId, limit: 1 })
+  return workout || null
 }
 
 export async function createWorkout(
@@ -358,6 +393,25 @@ export async function updateWorkoutExercise(
   return getWorkoutDetail(userId, workoutId)
 }
 
+export async function deleteWorkoutExercise(
+  userId: string,
+  workoutId: string,
+  exerciseId: string
+): Promise<WorkoutSummary | null> {
+  const deleted = await db
+    .delete(exercises)
+    .where(
+      and(
+        eq(exercises.id, exerciseId),
+        eq(exercises.workoutId, workoutId),
+        eq(exercises.userId, userId)
+      )
+    )
+    .returning({ id: exercises.id })
+  if (!deleted.length) return null
+  return getWorkoutDetail(userId, workoutId)
+}
+
 export async function getLastExerciseHint(
   userId: string,
   exerciseName: string
@@ -532,7 +586,7 @@ export async function getInsights(userId: string): Promise<InsightsPayload | nul
   } catch {
     // Catalog / muscle_group column may be unavailable until migrate + seed
   }
-  const all = await listUserWorkouts(userId, 100)
+  const all = await listInsightsWorkouts(userId, 100)
   const workoutsDone = all.filter((w) => w.finishedAt && w.exercises.length > 0)
   if (workoutsDone.length < 2) return null
 
@@ -848,4 +902,3 @@ export async function getInsights(userId: string): Promise<InsightsPayload | nul
     muscleGroups
   }
 }
-

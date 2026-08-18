@@ -39,7 +39,7 @@
 
       <p class="section-title">Recent</p>
       <div v-if="!workouts.length" style="text-align:center;color:var(--dim);font-size:14px;padding:32px 0">
-        No workouts yet. Start your first one!
+        {{ pending ? 'Loading workouts…' : 'No workouts yet. Start your first one!' }}
       </div>
       <div
         v-for="w in workouts.slice(0, 5)"
@@ -73,7 +73,7 @@
 </template>
 
 <script setup lang="ts">
-import type { WorkoutSummary } from '#shared/types'
+import type { WorkoutListItem, WorkoutSummary } from '#shared/types'
 import { formatDuration } from '#shared/types'
 import { formatWeight, fromKg, roundWeight } from '#shared/units'
 
@@ -82,7 +82,11 @@ const auth = useAuthClient()
 const { toast } = useToast()
 const { askConfirm } = useAppDialog()
 
-const { data, refresh: refreshWorkouts } = await useFetch<{ workouts: WorkoutSummary[] }>('/api/workouts')
+const {
+  data,
+  pending,
+  refresh: refreshWorkouts
+} = await useLazyFetch<{ workouts: WorkoutListItem[] }>('/api/workouts')
 const deletingId = ref<string | null>(null)
 
 const workouts = computed(() => data.value?.workouts || [])
@@ -139,7 +143,4 @@ async function logout() {
   await navigateTo('/auth/login')
 }
 
-onMounted(() => {
-  refreshWorkouts()
-})
 </script>

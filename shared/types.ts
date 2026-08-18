@@ -39,6 +39,8 @@ export type WorkoutSummary = {
   exercises: WorkoutExercise[]
 }
 
+export type WorkoutListItem = Omit<WorkoutSummary, 'exercises'>
+
 export type LastExerciseHint = {
   name: string
   kind: ExerciseKind

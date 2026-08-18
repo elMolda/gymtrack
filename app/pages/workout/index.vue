@@ -35,6 +35,15 @@
         </button>
       </div>
 
+      <ExerciseEditor
+        :open="editingIndex !== null"
+        :exercise="editingIndex === null ? null : exercises[editingIndex] || null"
+        :saving="finishing"
+        @close="editingIndex = null"
+        @save="saveEditedExercise"
+        @remove="removeEditedExercise"
+      />
+
       <button class="snap-btn" :disabled="finishing" @click="navigateTo('/workout/camera?mode=equipment')">
         <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
         <span>Snap Equipment to Add Exercise</span>
@@ -47,15 +56,16 @@
 </template>
 
 <script setup lang="ts">
-import { formatExerciseMeta, resolveExerciseKind } from '#shared/types'
-import { formatWeight, type WeightUnit } from '#shared/units'
+import { formatExerciseMeta } from '#shared/types'
+import { formatWeight } from '#shared/units'
 
 const { toast } = useToast()
-const { askConfirm, askPrompt, askActions } = useAppDialog()
+const { askConfirm } = useAppDialog()
 const { workout, load, clear, updateExercise, removeExercise } = useActiveWorkout()
 
 const timer = ref('00:00')
 const finishing = ref(false)
+const editingIndex = ref<number | null>(null)
 let interval: ReturnType<typeof setInterval> | null = null
 
 const exercises = computed(() => workout.value?.exercises || [])
@@ -97,183 +107,27 @@ async function editExercise(index: number) {
   if (finishing.value) return
   const ex = exercises.value[index]
   if (!ex) return
-
-  if (ex.kind === 'cardio') {
-    const action = await askActions({
-      title: ex.name,
-      message: 'What do you want to change?',
-      actions: [
-        { id: 'name', label: 'Edit name' },
-        { id: 'time', label: 'Edit time' },
-        { id: 'level', label: 'Edit level' },
-        { id: 'remove', label: 'Remove exercise', danger: true }
-      ]
-    })
-    if (!action) return
-
-    if (action === 'remove') {
-      await confirmRemove(index, ex.name)
-      return
-    }
-
-    if (action === 'name') {
-      const next = await askPrompt({
-        title: 'Exercise name',
-        value: ex.name,
-        inputLabel: 'Name',
-        confirmLabel: 'Save'
-      })
-      if (next === null || !next.trim()) return
-      const name = next.trim()
-      updateExercise(index, { name, kind: resolveExerciseKind(name) })
-      toast('Exercise updated')
-      return
-    }
-
-    if (action === 'time') {
-      const mins = Math.floor((ex.durationSec || 0) / 60)
-      const next = await askPrompt({
-        title: 'Session time',
-        message: 'Enter total minutes',
-        value: String(mins || 20),
-        inputLabel: 'Minutes',
-        inputType: 'number',
-        inputMode: 'numeric',
-        confirmLabel: 'Save'
-      })
-      if (next === null) return
-      const m = Number(next)
-      if (Number.isNaN(m) || m < 0) {
-        toast('Enter a valid time')
-        return
-      }
-      updateExercise(index, { durationSec: Math.round(m * 60) })
-      toast('Exercise updated')
-      return
-    }
-
-    if (action === 'level') {
-      const next = await askPrompt({
-        title: 'Level',
-        value: String(ex.level ?? 0),
-        inputLabel: 'Level',
-        inputType: 'number',
-        inputMode: 'decimal',
-        confirmLabel: 'Save'
-      })
-      if (next === null) return
-      const lvl = Number(next)
-      if (Number.isNaN(lvl)) {
-        toast('Enter a valid level')
-        return
-      }
-      updateExercise(index, { level: lvl })
-      toast('Exercise updated')
-    }
-    return
-  }
-
-  const otherUnit: WeightUnit = ex.weightUnit === 'kg' ? 'lb' : 'kg'
-  const action = await askActions({
-    title: ex.name,
-    message: 'What do you want to change?',
-    actions: [
-      { id: 'name', label: 'Edit name' },
-      { id: 'weight', label: 'Edit weight' },
-      { id: 'unit', label: `Switch units to ${otherUnit}` },
-      { id: 'sets', label: 'Edit sets / reps' },
-      { id: 'remove', label: 'Remove exercise', danger: true }
-    ]
-  })
-  if (!action) return
-
-  if (action === 'remove') {
-    await confirmRemove(index, ex.name)
-    return
-  }
-
-  if (action === 'name') {
-    const next = await askPrompt({
-      title: 'Exercise name',
-      value: ex.name,
-      inputLabel: 'Name',
-      confirmLabel: 'Save'
-    })
-    if (next === null || !next.trim()) return
-    const name = next.trim()
-    updateExercise(index, { name, kind: resolveExerciseKind(name) })
-    toast('Exercise updated')
-    return
-  }
-
-  if (action === 'weight') {
-    const next = await askPrompt({
-      title: 'Weight',
-      message: `Current unit: ${ex.weightUnit}`,
-      value: String(ex.weight),
-      inputLabel: `Weight (${ex.weightUnit})`,
-      inputType: 'number',
-      inputMode: 'decimal',
-      confirmLabel: 'Save'
-    })
-    if (next === null) return
-    const w = Number(next)
-    if (Number.isNaN(w) || w < 0) {
-      toast('Enter a valid weight')
-      return
-    }
-    updateExercise(index, { weight: w })
-    toast('Exercise updated')
-    return
-  }
-
-  if (action === 'unit') {
-    const ok = await askConfirm({
-      title: `Use ${otherUnit}?`,
-      message: `Keep ${ex.weight} and change the unit from ${ex.weightUnit} to ${otherUnit}. The number is not converted.`,
-      confirmLabel: `Switch to ${otherUnit}`,
-      cancelLabel: 'Cancel'
-    })
-    if (!ok) return
-    updateExercise(index, { weightUnit: otherUnit })
-    toast('Exercise updated')
-    return
-  }
-
-  if (action === 'sets') {
-    const next = await askPrompt({
-      title: 'Sets & reps',
-      message: 'Comma-separated reps per set, e.g. 10, 10, 8',
-      value: ex.sets.map((s) => s.reps).join(', '),
-      inputLabel: 'Reps',
-      confirmLabel: 'Save'
-    })
-    if (next === null) return
-    const reps = next
-      .split(/[,\s]+/)
-      .map((p) => Number(p.trim()))
-      .filter((n) => !Number.isNaN(n) && n > 0)
-    if (!reps.length) {
-      toast('Enter at least one rep count')
-      return
-    }
-    updateExercise(index, {
-      sets: reps.map((r, i) => ({ reps: r, sortOrder: i }))
-    })
-    toast('Exercise updated')
-  }
+  editingIndex.value = index
 }
 
-async function confirmRemove(index: number, name: string) {
+function saveEditedExercise(patch: Partial<WorkoutExercise>) {
+  if (editingIndex.value === null) return
+  updateExercise(editingIndex.value, patch)
+  editingIndex.value = null
+  toast('Exercise updated')
+}
+
+async function removeEditedExercise() {
+  if (editingIndex.value === null) return
+  const index = editingIndex.value
+  const name = exercises.value[index]?.name || 'this exercise'
   const ok = await askConfirm({
-    title: 'Remove exercise?',
-    message: `Remove “${name}” from this workout.`,
-    confirmLabel: 'Remove',
-    cancelLabel: 'Keep',
-    danger: true
+    title: 'Remove exercise?', message: `Remove “${name}” from this workout.`,
+    confirmLabel: 'Remove', cancelLabel: 'Keep', danger: true
   })
   if (!ok) return
   removeExercise(index)
+  editingIndex.value = null
   toast('Exercise removed')
 }
 

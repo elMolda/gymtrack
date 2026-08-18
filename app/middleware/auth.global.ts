@@ -4,8 +4,10 @@ export default defineNuxtRouteMiddleware(async (to) => {
 
   const { user, refresh } = useAppUser()
 
-  // Always refresh on navigation so session stays in sync
-  if (import.meta.server || !user.value) {
+  // Resolve the session during SSR and hydrate it into Nuxt state. Client
+  // navigation should not pay for another /api/me round trip; auth-changing
+  // actions explicitly call refresh() after they complete.
+  if (import.meta.server) {
     await refresh()
   }
 
