@@ -22,7 +22,7 @@ export default defineNuxtConfig({
     googleClientSecret: process.env.GOOGLE_CLIENT_SECRET || '',
     geminiApiKey: process.env.GEMINI_API_KEY || '',
     geminiModel: process.env.GEMINI_MODEL || 'gemini-flash-latest',
-    visionProvider: process.env.VISION_PROVIDER || 'auto',
+    visionProvider: process.env.VISION_PROVIDER || 'gemini',
     workersAiModel: process.env.WORKERS_AI_MODEL || '@cf/meta/llama-3.2-11b-vision-instruct',
     cloudflareAccountId: process.env.CLOUDFLARE_ACCOUNT_ID || '',
     cloudflareApiToken: process.env.CLOUDFLARE_API_TOKEN || '',

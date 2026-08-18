@@ -112,7 +112,7 @@ function buildWorkersAi(event?: H3Event): VisionProvider | null {
 
 /**
  * Resolve the vision provider behind a stable facade.
- * VISION_PROVIDER=auto|gemini|workers-ai|mock (default auto).
+ * VISION_PROVIDER=auto|gemini|workers-ai|mock (default gemini).
  * Gemini and Workers AI fall back to each other when both are configured.
  */
 export function getVisionProvider(event?: H3Event): VisionProvider {
@@ -124,7 +124,7 @@ export function getVisionProvider(event?: H3Event): VisionProvider {
 
   if (mode === 'gemini') {
     if (!gemini) throw new Error('GEMINI_API_KEY is required when VISION_PROVIDER=gemini')
-    return withFallback(gemini, workers)
+    return gemini
   }
 
   if (mode === 'workers-ai' || mode === 'workers_ai' || mode === 'cloudflare') {
@@ -136,7 +136,7 @@ export function getVisionProvider(event?: H3Event): VisionProvider {
     return withFallback(workers, gemini)
   }
 
-  // auto: Gemini key → Gemini; else Workers AI if available; else mock
+  // auto keeps the compatibility fallback behavior for local/legacy deployments.
   if (gemini) return withFallback(gemini, workers)
   if (workers) return workers
   return createMockVisionProvider()
