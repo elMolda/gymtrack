@@ -69,23 +69,27 @@ function readRuntimeConfig(event: H3Event | undefined, name: string): string | u
  * Read a private env var on both local (process / .env) and Cloudflare Pages.
  *
  * Order:
- * 1. process.env (Node / `nuxt dev` without worker isolation)
- * 2. Nuxt runtimeConfig (hydrated in nuxt.config from .env.local)
- * 3. Cloudflare `platform.env` / nitro-cloudflare-dev secrets from the request event
+ * 1. Cloudflare `platform.env` / nitro-cloudflare-dev secrets from the request event
+ * 2. process.env (Node / `nuxt dev` without worker isolation)
+ * 3. Nuxt runtimeConfig (hydrated in nuxt.config from .env.local)
+ *
+ * Cloudflare must be first: a direct Pages deployment can be built on a
+ * machine with `.env.local`, and those build-time values must never override
+ * the production secrets attached to the request.
  */
 export function getPrivateEnv(event: H3Event | undefined, name: string): string | undefined {
-  const fromProcess = nonEmpty(process.env[name])
-  if (fromProcess) return fromProcess
-
   const req = resolveEvent(event)
-
-  const fromConfig = readRuntimeConfig(req, name)
-  if (fromConfig) return fromConfig
 
   if (req) {
     const fromPlatform = readCloudflareEnv(req, name)
     if (fromPlatform) return fromPlatform
   }
+
+  const fromProcess = nonEmpty(process.env[name])
+  if (fromProcess) return fromProcess
+
+  const fromConfig = readRuntimeConfig(req, name)
+  if (fromConfig) return fromConfig
 
   return undefined
 }
