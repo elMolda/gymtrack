@@ -47,6 +47,9 @@ export default defineEventHandler((event) => {
   }
   present.AI_BINDING = Boolean(getCloudflareBinding(event, 'AI'))
 
+  const cfEnv = (event.context as { cloudflare?: { env?: Record<string, unknown> } }).cloudflare?.env
+  const globalEnv = (globalThis as { __env__?: Record<string, unknown> }).__env__
+
   const ok = REQUIRED.every((key) => present[key])
   const ctx = event.context as { cloudflare?: { env?: unknown } }
   const req = (event as { req?: { runtime?: { cloudflare?: { env?: unknown } } } }).req
@@ -59,7 +62,11 @@ export default defineEventHandler((event) => {
     envBags: {
       contextCloudflare: Boolean(ctx.cloudflare?.env),
       reqRuntimeCloudflare: Boolean(req?.runtime?.cloudflare?.env),
-      globalEnv: Boolean((globalThis as { __env__?: unknown }).__env__)
+      globalEnv: Boolean(globalEnv)
+    },
+    envProbe: {
+      cfDatabaseUrlType: cfEnv ? typeof cfEnv.DATABASE_URL : 'no-cf-env',
+      globalDatabaseUrlType: globalEnv ? typeof globalEnv.DATABASE_URL : 'no-global-env'
     }
   }
 })
