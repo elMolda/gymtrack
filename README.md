@@ -33,8 +33,8 @@ Vision provider is selected with `VISION_PROVIDER`:
 
 | Value | Behavior |
 |---|---|
-| `gemini` (default) | Google Gemini Flash |
-| `auto` | Gemini if `GEMINI_API_KEY` is set, else Workers AI if configured, else mock |
+| `gemini` (default) | Google Gemini Flash only — no Workers AI fallback |
+| `auto` | Gemini if `GEMINI_API_KEY` is set (falls back to Workers AI), else Workers AI, else mock |
 | `workers-ai` | Cloudflare Workers AI (`@cf/meta/llama-3.2-11b-vision-instruct`) |
 | `mock` | Local fake detections |
 

@@ -25,11 +25,11 @@ function resolveVisionLabel(event: Parameters<typeof getPrivateEnv>[0]) {
   if (mode === 'mock') return 'mock'
   if (mode === 'gemini') {
     if (!hasGemini) return 'gemini-missing-key'
-    return hasWorkersAi ? 'gemini|fallback:workers-ai' : 'gemini'
+    return 'gemini'
   }
   if (mode === 'workers-ai' || mode === 'workers_ai' || mode === 'cloudflare') {
     if (!hasWorkersAi) return 'workers-ai-missing'
-    return hasGemini ? 'workers-ai|fallback:gemini' : 'workers-ai'
+    return 'workers-ai'
   }
   if (hasGemini) return hasWorkersAi ? 'gemini|fallback:workers-ai' : 'gemini'
   if (hasWorkersAi) return 'workers-ai'

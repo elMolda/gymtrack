@@ -112,11 +112,11 @@ function buildWorkersAi(event?: H3Event): VisionProvider | null {
 
 /**
  * Resolve the vision provider behind a stable facade.
- * VISION_PROVIDER=auto|gemini|workers-ai|mock (default gemini).
- * Gemini and Workers AI fall back to each other when both are configured.
+ * VISION_PROVIDER=gemini|auto|workers-ai|mock (default gemini).
+ * `gemini` is Gemini-only. `auto` may fall back to Workers AI.
  */
 export function getVisionProvider(event?: H3Event): VisionProvider {
-  const mode = (getPrivateEnv(event, 'VISION_PROVIDER') || 'auto').toLowerCase()
+  const mode = (getPrivateEnv(event, 'VISION_PROVIDER') || 'gemini').toLowerCase()
   const gemini = buildGemini(event)
   const workers = buildWorkersAi(event)
 
@@ -133,10 +133,10 @@ export function getVisionProvider(event?: H3Event): VisionProvider {
         'Workers AI is not configured. Add an AI binding, or set CLOUDFLARE_ACCOUNT_ID + CLOUDFLARE_API_TOKEN.'
       )
     }
-    return withFallback(workers, gemini)
+    return workers
   }
 
-  // auto keeps the compatibility fallback behavior for local/legacy deployments.
+  // auto: Gemini if keyed, else Workers AI, else mock — with Gemini→Workers fallback.
   if (gemini) return withFallback(gemini, workers)
   if (workers) return workers
   return createMockVisionProvider()

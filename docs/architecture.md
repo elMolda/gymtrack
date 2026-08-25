@@ -11,8 +11,8 @@ Nuxt port of the GasTrack isolation patterns (SvelteKit → Nitro).
 | Vision | `server/utils/vision.ts` (`getVisionProvider`) | `server/internal/vision/providers/{gemini,workers-ai,mock}.ts` |
 | Storage (R2) | reserved env vars | not wired yet |
 
-Vision switch: `VISION_PROVIDER=auto|gemini|workers-ai|mock`.  
-Workers AI uses the Pages `AI` binding (`wrangler.toml`) or REST (`CLOUDFLARE_ACCOUNT_ID` + `CLOUDFLARE_API_TOKEN`). Default model: `@cf/meta/llama-3.2-11b-vision-instruct`. Client photos are resized to max width 1200px JPEG before upload.
+Vision switch: `VISION_PROVIDER=gemini|auto|workers-ai|mock` (default **gemini**, no Workers AI fallback).  
+Workers AI is only used when `VISION_PROVIDER=workers-ai` or `auto`. Binding: Pages `AI` (`wrangler.toml`). Default model: `@cf/meta/llama-3.2-11b-vision-instruct`. Client photos are resized to max width 1200px JPEG before upload.
 
 `server/internal/**` is intentionally outside Nuxt's `server/utils` auto-import so app code cannot reach vendor APIs by accident.
 

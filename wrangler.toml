@@ -4,13 +4,13 @@ compatibility_flags = ["nodejs_compat", "nodejs_als"]
 
 pages_build_output_dir = "dist"
 
-# Workers AI binding for VISION_PROVIDER=workers-ai (or auto fallback).
+# Workers AI binding — unused unless VISION_PROVIDER=workers-ai or auto.
 [ai]
 binding = "AI"
 
 # Plaintext vars only (committed). Secrets must NOT go here —
 # use Dashboard "Secrets (encrypted)" or `wrangler pages secret put`.
 # Pages wrangler.toml does not support a [secrets] table.
-# [vars]
-# BETTER_AUTH_URL = "https://gymtrack.example.com"
-# VISION_PROVIDER = "gemini"
+[vars]
+VISION_PROVIDER = "gemini"
+GEMINI_MODEL = "gemini-flash-latest"
