@@ -40,12 +40,11 @@ function asEnvBag(value: unknown): Record<string, unknown> | undefined {
 }
 
 /**
- * Cloudflare Pages/Workers env bags.
- *
- * Nitro v2 / nitro-cloudflare-dev: `event.context.cloudflare.env` (wrangler.toml bindings like `AI`).
- * Nitro v3+ production: `event.req.runtime.cloudflare.env` (Pages dashboard secrets live here).
+ * Raw Cloudflare env objects (do not Object.assign / Object.keys them).
+ * Pages secrets are non-enumerable bindings — copying the env bag drops them
+ * while wrangler.toml bindings like `AI` survive.
  */
-function cloudflareEnv(event: H3Event): Record<string, unknown> | undefined {
+function cloudflareEnvBags(event: H3Event): Record<string, unknown>[] {
   const bags: Record<string, unknown>[] = []
   const seen = new Set<Record<string, unknown>>()
 
@@ -59,8 +58,10 @@ function cloudflareEnv(event: H3Event): Record<string, unknown> | undefined {
   const ctx = event.context as {
     cloudflare?: { env?: Record<string, unknown> }
     env?: Record<string, unknown>
+    _platform?: { cloudflare?: { env?: Record<string, unknown> } }
   }
   add(ctx.cloudflare?.env)
+  add(ctx._platform?.cloudflare?.env)
   add(ctx.env)
 
   const req = (event as { req?: { runtime?: { cloudflare?: { env?: Record<string, unknown> } } } }).req
@@ -71,20 +72,28 @@ function cloudflareEnv(event: H3Event): Record<string, unknown> | undefined {
   ).node?.req
   add(nodeReq?.runtime?.cloudflare?.env)
 
-  if (!bags.length) return undefined
-  return Object.assign({}, ...bags)
+  add((globalThis as { __env__?: Record<string, unknown> }).__env__)
+
+  return bags
 }
 
 function readCloudflareEnv(event: H3Event, name: string): string | undefined {
-  return nonEmpty(cloudflareEnv(event)?.[name])
+  for (const bag of cloudflareEnvBags(event)) {
+    const value = nonEmpty(bag[name])
+    if (value) return value
+  }
+  return undefined
 }
 
 /** Non-string bindings (e.g. Workers AI `AI`). */
 export function getCloudflareBinding<T>(event: H3Event | undefined, name: string): T | undefined {
   const req = resolveEvent(event)
   if (!req) return undefined
-  const value = cloudflareEnv(req)?.[name]
-  return value == null ? undefined : (value as T)
+  for (const bag of cloudflareEnvBags(req)) {
+    const value = bag[name]
+    if (value != null) return value as T
+  }
+  return undefined
 }
 
 function readRuntimeConfig(event: H3Event | undefined, name: string): string | undefined {

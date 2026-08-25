@@ -58,7 +58,8 @@ export default defineEventHandler((event) => {
     visionProvider: getPrivateEnv(event, 'VISION_PROVIDER') || 'gemini',
     envBags: {
       contextCloudflare: Boolean(ctx.cloudflare?.env),
-      reqRuntimeCloudflare: Boolean(req?.runtime?.cloudflare?.env)
+      reqRuntimeCloudflare: Boolean(req?.runtime?.cloudflare?.env),
+      globalEnv: Boolean((globalThis as { __env__?: unknown }).__env__)
     }
   }
 })
