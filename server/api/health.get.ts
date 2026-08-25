@@ -48,11 +48,17 @@ export default defineEventHandler((event) => {
   present.AI_BINDING = Boolean(getCloudflareBinding(event, 'AI'))
 
   const ok = REQUIRED.every((key) => present[key])
+  const ctx = event.context as { cloudflare?: { env?: unknown } }
+  const req = (event as { req?: { runtime?: { cloudflare?: { env?: unknown } } } }).req
   setResponseStatus(event, ok ? 200 : 503)
   return {
     ok,
     present,
     vision: resolveVisionLabel(event),
-    visionProvider: getPrivateEnv(event, 'VISION_PROVIDER') || 'gemini'
+    visionProvider: getPrivateEnv(event, 'VISION_PROVIDER') || 'gemini',
+    envBags: {
+      contextCloudflare: Boolean(ctx.cloudflare?.env),
+      reqRuntimeCloudflare: Boolean(req?.runtime?.cloudflare?.env)
+    }
   }
 })

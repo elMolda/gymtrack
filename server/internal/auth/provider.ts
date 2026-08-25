@@ -57,12 +57,21 @@ function createAuth(event?: H3Event) {
 
   return betterAuth({
     baseURL: {
-      allowedHosts: ['localhost:*', '127.0.0.1:*', '*.pages.dev'],
+      allowedHosts: [
+        'gymtrack.elmoldasoft.us',
+        'gymtrack-ezs.pages.dev',
+        '*.gymtrack-ezs.pages.dev',
+        'localhost:*',
+        '127.0.0.1:*',
+        '*.pages.dev'
+      ],
       fallback: primaryUrl
     },
     secret: requirePrivateEnv(event, 'BETTER_AUTH_SECRET'),
     trustedOrigins: [
       primaryUrl,
+      'https://gymtrack.elmoldasoft.us',
+      'https://gymtrack-ezs.pages.dev',
       'http://localhost:3000',
       'http://127.0.0.1:3000',
       'https://*.pages.dev'

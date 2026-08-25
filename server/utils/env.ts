@@ -34,12 +34,45 @@ function resolveEvent(event?: H3Event): H3Event | undefined {
   }
 }
 
+function asEnvBag(value: unknown): Record<string, unknown> | undefined {
+  if (!value || typeof value !== 'object') return undefined
+  return value as Record<string, unknown>
+}
+
+/**
+ * Cloudflare Pages/Workers env bags.
+ *
+ * Nitro v2 / nitro-cloudflare-dev: `event.context.cloudflare.env` (wrangler.toml bindings like `AI`).
+ * Nitro v3+ production: `event.req.runtime.cloudflare.env` (Pages dashboard secrets live here).
+ */
 function cloudflareEnv(event: H3Event): Record<string, unknown> | undefined {
+  const bags: Record<string, unknown>[] = []
+  const seen = new Set<Record<string, unknown>>()
+
+  const add = (value: unknown) => {
+    const bag = asEnvBag(value)
+    if (!bag || seen.has(bag)) return
+    seen.add(bag)
+    bags.push(bag)
+  }
+
   const ctx = event.context as {
     cloudflare?: { env?: Record<string, unknown> }
     env?: Record<string, unknown>
   }
-  return ctx.cloudflare?.env || ctx.env
+  add(ctx.cloudflare?.env)
+  add(ctx.env)
+
+  const req = (event as { req?: { runtime?: { cloudflare?: { env?: Record<string, unknown> } } } }).req
+  add(req?.runtime?.cloudflare?.env)
+
+  const nodeReq = (
+    event as { node?: { req?: { runtime?: { cloudflare?: { env?: Record<string, unknown> } } } } }
+  ).node?.req
+  add(nodeReq?.runtime?.cloudflare?.env)
+
+  if (!bags.length) return undefined
+  return Object.assign({}, ...bags)
 }
 
 function readCloudflareEnv(event: H3Event, name: string): string | undefined {
@@ -69,13 +102,13 @@ function readRuntimeConfig(event: H3Event | undefined, name: string): string | u
  * Read a private env var on both local (process / .env) and Cloudflare Pages.
  *
  * Order:
- * 1. Cloudflare `platform.env` / nitro-cloudflare-dev secrets from the request event
- * 2. process.env (Node / `nuxt dev` without worker isolation)
- * 3. Nuxt runtimeConfig (hydrated in nuxt.config from .env.local)
+ * 1. Cloudflare request env (Pages secrets + wrangler bindings) — must win in production
+ * 2. process.env (Node / `nuxt dev`; also `NUXT_*` runtimeConfig aliases)
+ * 3. Nuxt runtimeConfig (build-time defaults / NUXT_* overlay via useRuntimeConfig(event))
  *
- * Cloudflare must be first: a direct Pages deployment can be built on a
- * machine with `.env.local`, and those build-time values must never override
- * the production secrets attached to the request.
+ * Do not prefer runtimeConfig over Cloudflare: Git Pages builds bake empty
+ * `runtimeConfig.databaseUrl = process.env.DATABASE_URL || ''`, and Nuxt only
+ * overlays `NUXT_DATABASE_URL` at runtime — not `DATABASE_URL`.
  */
 export function getPrivateEnv(event: H3Event | undefined, name: string): string | undefined {
   const req = resolveEvent(event)
@@ -85,7 +118,7 @@ export function getPrivateEnv(event: H3Event | undefined, name: string): string 
     if (fromPlatform) return fromPlatform
   }
 
-  const fromProcess = nonEmpty(process.env[name])
+  const fromProcess = nonEmpty(process.env[name]) || nonEmpty(process.env[`NUXT_${name}`])
   if (fromProcess) return fromProcess
 
   const fromConfig = readRuntimeConfig(req, name)
