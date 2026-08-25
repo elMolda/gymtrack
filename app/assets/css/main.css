@@ -232,6 +232,19 @@ h2.title{font-size:22px;font-weight:700}
 /* Insights */
 .loading-state{min-height:180px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px}
 .loading-spinner{width:24px;height:24px;border:3px solid var(--border);border-top-color:var(--brand2);border-radius:50%;animation:spin .8s linear infinite}
+@keyframes skel-pulse{0%,100%{opacity:.42}50%{opacity:.88}}
+.skel{background:var(--bg3);border:1px solid var(--border);animation:skel-pulse 1.2s ease-in-out infinite}
+.skel-stat{height:88px;border-radius:var(--radius)}
+.skel-cta{height:108px;border-radius:var(--radius);margin-top:24px}
+.skel-row{height:72px;border-radius:var(--radius);margin-bottom:8px}
+.skel-story{height:148px;border-radius:var(--radius);margin-bottom:16px}
+.skel-card{height:92px;border-radius:var(--radius-sm)}
+.skel-chart{height:188px;border-radius:var(--radius);margin-top:12px}
+.skel-hero{height:72px;width:72px;border-radius:50%;margin:0 auto 16px}
+.skel-line{height:14px;border-radius:999px;margin:0 auto}
+.skel-ex{height:64px;border-radius:var(--radius);margin-bottom:8px}
+.load-fail{text-align:center;padding:28px 8px;color:var(--muted);font-size:14px}
+.load-fail .btn{margin-top:14px;width:auto;display:inline-block;padding:10px 18px}
 @keyframes spin{to{transform:rotate(360deg)}}
 .story-card{background:linear-gradient(160deg,rgba(16,185,129,.14),rgba(16,185,129,.04));
   border:1px solid rgba(16,185,129,.28);border-radius:var(--radius);padding:18px 16px;margin-bottom:16px}
@@ -294,7 +307,7 @@ h2.title{font-size:22px;font-weight:700}
 
 /* Recent list */
 .recent-item{display:flex;align-items:stretch;gap:4px;padding:0;margin-bottom:8px;background:var(--bg3);border:1px solid var(--border);border-radius:var(--radius);overflow:hidden}
-.recent-main{flex:1;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 12px 14px 16px;text-align:left;color:inherit;background:transparent;border:none;min-width:0}
+.recent-main{flex:1;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 12px 14px 16px;text-align:left;color:inherit;background:transparent;border:none;min-width:0;text-decoration:none}
 .recent-del{flex-shrink:0;display:flex;align-items:center;justify-content:center;width:48px;border:none;background:transparent;color:var(--dim);padding:0}
 .recent-del svg{width:18px;height:18px}
 .recent-del:active,.recent-del:hover{color:#f87171;background:rgba(239,68,68,.08)}

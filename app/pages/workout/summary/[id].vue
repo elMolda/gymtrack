@@ -6,10 +6,14 @@
           <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
         </div>
         <h2 class="title" style="font-size:26px">Workout Complete!</h2>
+        <template v-if="pending && !workout">
+          <div class="skel skel-line" style="width:58%;height:14px;margin:12px auto 0" />
+        </template>
+        <template v-else>
         <button
           type="button"
           class="date-edit"
-          :disabled="savingDate || savingExercise"
+          :disabled="savingDate || savingExercise || !workout"
           @click="editDate"
         >
           <span>{{ dateLabel }}</span>
@@ -17,7 +21,16 @@
         </button>
         <p v-if="justSaved" class="saved-banner">Saved to your history</p>
         <p v-if="loadError && !workout" class="load-error">Couldn’t load workout details. It’s still in your history.</p>
+        </template>
       </div>
+
+      <div v-if="pending && !workout">
+        <RouteSkeleton variant="summary" />
+      </div>
+      <div v-else-if="loadError && !workout" class="load-fail">
+        <button type="button" class="btn btn-ghost" @click="refresh()">Try again</button>
+      </div>
+      <template v-else>
 
       <div class="summary-grid">
         <div class="summary-stat">
@@ -67,10 +80,12 @@
         @remove="removeEditedExercise"
       />
 
-      <button class="btn btn-brand" @click="navigateTo('/')">Back to Home</button>
       <button class="btn-delete" type="button" :disabled="deleting" @click="removeWorkout">
         {{ deleting ? 'Deleting…' : 'Delete this workout' }}
       </button>
+      </template>
+
+      <button class="btn btn-brand" @click="navigateTo('/')">Back to Home</button>
     </div>
   </div>
 </template>
@@ -95,6 +110,7 @@ const editingExercise = ref<WorkoutExercise | null>(null)
 const {
   data,
   error: loadError,
+  pending,
   refresh
 } = await useLazyFetch<{ workout: WorkoutSummary }>(() => `/api/workouts/${id.value}`, {
   // Don't throw out of setup on a transient fetch failure — keep the confirmation chrome.

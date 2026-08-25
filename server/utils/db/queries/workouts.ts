@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray } from 'drizzle-orm'
+import { and, desc, eq, inArray, sql } from 'drizzle-orm'
 import type { ExerciseKind } from '../../../../shared/exerciseKind'
 import { resolveExerciseKind } from '../../../../shared/exerciseKind'
 import {
@@ -154,9 +154,41 @@ export async function listInsightsWorkouts(userId: string, limit = 100): Promise
   return loadWorkoutRows(userId, { limit })
 }
 
+/** Home history: one grouped query — no per-workout exercise/set payloads. */
 export async function listWorkoutSummaries(userId: string, limit = 50): Promise<WorkoutListItem[]> {
-  const workoutsWithDetails = await loadWorkoutRows(userId, { limit })
-  return workoutsWithDetails.map(({ exercises: _exercises, ...summary }) => summary)
+  const lbPerKg = 2.2046226218
+  const rows = await db
+    .select({
+      id: workouts.id,
+      startedAt: workouts.startedAt,
+      finishedAt: workouts.finishedAt,
+      durationMs: workouts.durationMs,
+      exerciseCount: sql<number>`coalesce(count(distinct ${exercises.id}), 0)::int`,
+      volumeKg: sql<number>`coalesce(sum(
+        case
+          when ${exercises.kind} = 'cardio' then 0
+          when ${exerciseSets.reps} is null then 0
+          when ${exercises.weightUnit} = 'lb' then (${exerciseSets.reps}::numeric * ${exercises.weightKg}::numeric / ${sql.raw(String(lbPerKg))})
+          else (${exerciseSets.reps}::numeric * ${exercises.weightKg}::numeric)
+        end
+      ), 0)`
+    })
+    .from(workouts)
+    .leftJoin(exercises, and(eq(exercises.workoutId, workouts.id), eq(exercises.userId, userId)))
+    .leftJoin(exerciseSets, and(eq(exerciseSets.exerciseId, exercises.id), eq(exerciseSets.userId, userId)))
+    .where(eq(workouts.userId, userId))
+    .groupBy(workouts.id)
+    .orderBy(desc(workouts.startedAt))
+    .limit(limit)
+
+  return rows.map((w) => ({
+    id: w.id,
+    startedAt: w.startedAt.toISOString(),
+    finishedAt: w.finishedAt?.toISOString() ?? null,
+    durationMs: w.durationMs,
+    exerciseCount: Number(w.exerciseCount) || 0,
+    volumeKg: Math.round(num(w.volumeKg))
+  }))
 }
 
 export async function getWorkoutDetail(userId: string, workoutId: string): Promise<WorkoutSummary | null> {

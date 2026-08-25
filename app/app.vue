@@ -29,8 +29,18 @@ const showFoot = computed(() => route.path.startsWith('/workout/confirm'))
 
 useHead({
   title: 'GymTrack',
+  htmlAttrs: { lang: 'en' },
+  link: [
+    { rel: 'manifest', href: '/manifest.webmanifest' },
+    { rel: 'apple-touch-icon', href: '/icons/apple-touch-icon.png' },
+    { rel: 'icon', type: 'image/png', href: '/icons/icon-192.png' }
+  ],
   meta: [
     { name: 'theme-color', content: '#0a0f1a', id: 'meta-theme' },
+    { name: 'mobile-web-app-capable', content: 'yes' },
+    { name: 'apple-mobile-web-app-capable', content: 'yes' },
+    { name: 'apple-mobile-web-app-title', content: 'GymTrack' },
+    { name: 'apple-mobile-web-app-status-bar-style', content: 'black-translucent' },
     { name: 'viewport', content: 'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover' }
   ]
 })

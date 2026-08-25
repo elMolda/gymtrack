@@ -11,7 +11,11 @@
     </div>
 
     <div class="scroll pad scroll-pad">
-      <div class="stat-grid">
+      <div v-if="pending && !data" class="stat-grid" aria-hidden="true">
+        <div class="skel skel-stat" />
+        <div class="skel skel-stat" />
+      </div>
+      <div v-else class="stat-grid">
         <div class="stat-card">
           <p class="lbl">Total Workouts</p>
           <p class="val">{{ workouts.length }}</p>
@@ -38,15 +42,23 @@
       </div>
 
       <p class="section-title">Recent</p>
-      <div v-if="!workouts.length" style="text-align:center;color:var(--dim);font-size:14px;padding:32px 0">
-        {{ pending ? 'Loading workouts…' : 'No workouts yet. Start your first one!' }}
+      <div v-if="pending && !data">
+        <RouteSkeleton variant="home" />
       </div>
-      <div
-        v-for="w in workouts.slice(0, 5)"
-        :key="w.id"
-        class="recent-item"
-      >
-        <button type="button" class="recent-main" @click="navigateTo(`/workout/summary/${w.id}`)">
+      <div v-else-if="loadError" class="load-fail">
+        <p>Couldn’t load your workouts.</p>
+        <button type="button" class="btn btn-ghost" @click="refreshWorkouts()">Try again</button>
+      </div>
+      <div v-else-if="!workouts.length" style="text-align:center;color:var(--dim);font-size:14px;padding:32px 0">
+        No workouts yet. Start your first one!
+      </div>
+      <template v-else>
+        <div
+          v-for="w in workouts.slice(0, 5)"
+          :key="w.id"
+          class="recent-item"
+        >
+        <NuxtLink :to="`/workout/summary/${w.id}`" prefetch class="recent-main">
           <div>
             <p class="ri-date">{{ formatDate(w.finishedAt || w.startedAt) }}</p>
             <p class="ri-meta">{{ w.exerciseCount }} exercises · {{ formatDuration(w.durationMs || 0) }}</p>
@@ -55,7 +67,7 @@
             <p class="ri-vol">{{ formatVolume(w.volumeKg) }}</p>
             <p class="ri-vlbl">volume</p>
           </div>
-        </button>
+        </NuxtLink>
         <button
           type="button"
           class="recent-del"
@@ -65,7 +77,8 @@
         >
           <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
         </button>
-      </div>
+        </div>
+      </template>
     </div>
 
     <BottomNav />
@@ -85,6 +98,7 @@ const { askConfirm } = useAppDialog()
 const {
   data,
   pending,
+  error: loadError,
   refresh: refreshWorkouts
 } = await useLazyFetch<{ workouts: WorkoutListItem[] }>('/api/workouts')
 const deletingId = ref<string | null>(null)
@@ -125,11 +139,13 @@ async function removeWorkout(id: string) {
   })
   if (!ok) return
   deletingId.value = id
+  const previous = data.value
+  data.value = { workouts: workouts.value.filter((w) => w.id !== id) }
   try {
     await $fetch(`/api/workouts/${id}`, { method: 'DELETE' })
     toast('Workout deleted')
-    await refreshWorkouts()
   } catch (e: unknown) {
+    data.value = previous
     toast(e instanceof Error ? e.message : 'Failed to delete workout')
   } finally {
     deletingId.value = null

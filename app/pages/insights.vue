@@ -14,9 +14,12 @@
     </div>
 
     <div class="scroll pad scroll-pad">
-      <div v-if="pending" class="empty-state loading-state">
-        <div class="loading-spinner" aria-hidden="true" />
-        <p>Loading your progress…</p>
+      <div v-if="pending && !data">
+        <RouteSkeleton variant="insights" />
+      </div>
+      <div v-else-if="loadError" class="load-fail">
+        <p>Couldn’t load insights.</p>
+        <button type="button" class="btn btn-ghost" @click="refresh()">Try again</button>
       </div>
       <div v-else-if="!insights" class="empty-state">
         <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/></svg>
@@ -156,7 +159,7 @@ import { formatWeight, type WeightUnit } from '#shared/units'
 const { user, setDisplayUnit } = useAppUser()
 const { toast } = useToast()
 
-const { data, pending, refresh } = await useLazyFetch<{ insights: InsightsPayload | null }>('/api/workouts/insights')
+const { data, pending, error: loadError, refresh } = await useLazyFetch<{ insights: InsightsPayload | null }>('/api/workouts/insights')
 const insights = computed(() => data.value?.insights)
 const displayUnit = computed(() => user.value?.displayWeightUnit || insights.value?.displayUnit || 'kg')
 
