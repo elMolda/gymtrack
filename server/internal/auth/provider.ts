@@ -85,6 +85,14 @@ function createAuth(event?: H3Event) {
         verification: schema.verification
       }
     }),
+    advanced: {
+      useSecureCookies: primaryUrl.startsWith('https://'),
+      defaultCookieAttributes: {
+        sameSite: 'lax',
+        secure: primaryUrl.startsWith('https://'),
+        path: '/'
+      }
+    },
     emailAndPassword: {
       enabled: true,
       minPasswordLength: 8,

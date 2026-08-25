@@ -9,10 +9,13 @@ export type AppUser = {
 
 export function useAppUser() {
   const user = useState<AppUser | null>('app-user', () => null)
+  // Forwards the incoming Cookie header during SSR. Plain $fetch does not,
+  // so Google's full-page return to `/` looked logged-out and bounced to login.
+  const requestFetch = useRequestFetch()
 
   async function refresh() {
     try {
-      const data = await $fetch<{ user: AppUser | null }>('/api/me')
+      const data = await requestFetch<{ user: AppUser | null }>('/api/me')
       user.value = data.user
     } catch {
       user.value = null

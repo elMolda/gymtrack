@@ -4,10 +4,10 @@ export default defineNuxtRouteMiddleware(async (to) => {
 
   const { user, refresh } = useAppUser()
 
-  // Resolve the session during SSR and hydrate it into Nuxt state. Client
-  // navigation should not pay for another /api/me round trip; auth-changing
-  // actions explicitly call refresh() after they complete.
-  if (import.meta.server) {
+  // SSR must read the session (OAuth is a full-page round trip). On the
+  // client, only fetch when state is empty so a missed SSR cookie still
+  // recovers instead of sticking on /auth/login.
+  if (import.meta.server || !user.value) {
     await refresh()
   }
 

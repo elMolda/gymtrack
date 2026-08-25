@@ -60,6 +60,11 @@ const showPwd = ref(false)
 const loading = ref(false)
 const error = ref('')
 
+const oauthError = useRoute().query.error
+if (typeof oauthError === 'string' && oauthError) {
+  error.value = 'Google sign-in failed. Try again.'
+}
+
 function validate(): boolean {
   const trimmed = email.value.trim()
   if (!trimmed) {
@@ -103,7 +108,11 @@ async function onEmailLogin() {
 async function onGoogle() {
   loading.value = true
   try {
-    await auth.signIn.social({ provider: 'google', callbackURL: '/' })
+    await auth.signIn.social({
+      provider: 'google',
+      callbackURL: '/',
+      errorCallbackURL: '/auth/login'
+    })
   } catch (e: unknown) {
     toast(e instanceof Error ? e.message : 'Google sign-in failed')
     loading.value = false

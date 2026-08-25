@@ -123,7 +123,11 @@ async function onRegister() {
 async function onGoogle() {
   loading.value = true
   try {
-    await auth.signIn.social({ provider: 'google', callbackURL: '/' })
+    await auth.signIn.social({
+      provider: 'google',
+      callbackURL: '/',
+      errorCallbackURL: '/auth/register'
+    })
   } catch (e: unknown) {
     toast(e instanceof Error ? e.message : 'Google sign-up failed')
     loading.value = false
