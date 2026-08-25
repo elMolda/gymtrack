@@ -11,6 +11,6 @@ binding = "AI"
 # Plaintext vars only (committed). Secrets must NOT go here —
 # use Dashboard "Secrets (encrypted)" or `wrangler pages secret put`.
 # Pages wrangler.toml does not support a [secrets] table.
-[vars]
-VISION_PROVIDER = "gemini"
-GEMINI_MODEL = "gemini-flash-latest"
+# Do not set VISION_PROVIDER / GEMINI_MODEL here — they already exist as
+# Pages environment variables. Duplicating them in [vars] fails deploy.
+# Production: VISION_PROVIDER=gemini, GEMINI_MODEL=gemini-flash-latest
