@@ -8,25 +8,9 @@ pages_build_output_dir = "dist"
 [ai]
 binding = "AI"
 
-# Tell Pages to attach these dashboard secrets onto the Function env.
-# wrangler.toml is the source of truth for bindings; without this list the
-# worker was only receiving the AI binding and every API 500'd.
-[secrets]
-required = [
-  "DATABASE_URL",
-  "BETTER_AUTH_SECRET",
-  "BETTER_AUTH_URL",
-  "GOOGLE_CLIENT_ID",
-  "GOOGLE_CLIENT_SECRET",
-  "GEMINI_API_KEY",
-  "GEMINI_MODEL",
-  "CLOUDFLARE_ACCOUNT_ID",
-  "CLOUDFLARE_API_TOKEN",
-  "WORKERS_AI_MODEL"
-]
-
 # Plaintext vars only (committed). Secrets must NOT go here —
 # use Dashboard "Secrets (encrypted)" or `wrangler pages secret put`.
+# Pages wrangler.toml does not support a [secrets] table.
 # [vars]
 # BETTER_AUTH_URL = "https://gymtrack.example.com"
-# VISION_PROVIDER = "workers-ai"
+# VISION_PROVIDER = "gemini"
