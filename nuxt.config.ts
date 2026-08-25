@@ -43,7 +43,10 @@ export default defineNuxtConfig({
       asyncContext: true
     },
     cloudflare: {
-      deployConfig: true,
+      // Keep wrangler.toml at the repo root as the Pages source of truth.
+      // Generated dist/_worker.js/wrangler.json was binding AI but not
+      // dashboard secrets, which 500'd auth and every data API.
+      deployConfig: false,
       nodeCompat: true
     },
   },
