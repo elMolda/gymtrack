@@ -196,6 +196,54 @@ export async function getWorkoutDetail(userId: string, workoutId: string): Promi
   return workout || null
 }
 
+async function insertExerciseRows(
+  userId: string,
+  workoutId: string,
+  items: WorkoutExercise[],
+  startSort = 0
+) {
+  for (let i = 0; i < items.length; i++) {
+    const ex = items[i]!
+    const name = ex.name?.trim()
+    if (!name) throw new Error('Exercise name is required')
+    const kind = ex.kind === 'cardio' ? 'cardio' : resolveExerciseKind(name)
+    const unit = normalizeWeightUnit(ex.weightUnit, 'kg')
+    const [created] = await db
+      .insert(exercises)
+      .values({
+        workoutId,
+        userId,
+        name,
+        kind,
+        weightKg: String(kind === 'cardio' ? 0 : ex.weight),
+        weightUnit: unit,
+        durationSec: kind === 'cardio' ? ex.durationSec ?? null : null,
+        level:
+          kind === 'cardio' && ex.level != null && !Number.isNaN(Number(ex.level))
+            ? String(ex.level)
+            : null,
+        photoUrl: sanitizePhotoUrl(ex.photoUrl),
+        sortOrder: startSort + i
+      })
+      .returning()
+
+    if (!created) continue
+
+    if (kind === 'strength' && ex.sets.length) {
+      const sets = ex.sets
+        .map((s, j) => ({
+          exerciseId: created.id,
+          userId,
+          reps: Math.round(Number(s.reps)),
+          sortOrder: j
+        }))
+        .filter((s) => s.reps > 0)
+      if (!sets.length) throw new Error('Add at least one set with reps')
+      await db.insert(exerciseSets).values(sets)
+    }
+  }
+}
+
 export async function createWorkout(
   userId: string,
   input: {
@@ -217,46 +265,82 @@ export async function createWorkout(
 
   if (!w) throw new Error('Failed to create workout')
 
-  for (let i = 0; i < input.exercises.length; i++) {
-    const ex = input.exercises[i]!
-    const kind = ex.kind === 'cardio' ? 'cardio' : resolveExerciseKind(ex.name)
-    const unit = normalizeWeightUnit(ex.weightUnit, 'kg')
-    const [created] = await db
-      .insert(exercises)
-      .values({
-        workoutId: w.id,
-        userId,
-        name: ex.name,
-        kind,
-        weightKg: String(kind === 'cardio' ? 0 : ex.weight),
-        weightUnit: unit,
-        durationSec: kind === 'cardio' ? ex.durationSec ?? null : null,
-        level:
-          kind === 'cardio' && ex.level != null && !Number.isNaN(Number(ex.level))
-            ? String(ex.level)
-            : null,
-        photoUrl: sanitizePhotoUrl(ex.photoUrl),
-        sortOrder: i
-      })
-      .returning()
-
-    if (!created) continue
-
-    if (kind === 'strength' && ex.sets.length) {
-      await db.insert(exerciseSets).values(
-        ex.sets.map((s, j) => ({
-          exerciseId: created.id,
-          userId,
-          reps: s.reps,
-          sortOrder: j
-        }))
-      )
-    }
-  }
+  await insertExerciseRows(userId, w.id, input.exercises)
 
   const detail = await getWorkoutDetail(userId, w.id)
   if (!detail) throw new Error('Workout created but not found')
   return detail
+}
+
+export async function addWorkoutExercise(
+  userId: string,
+  workoutId: string,
+  exercise: WorkoutExercise
+): Promise<WorkoutSummary | null> {
+  const [existing] = await db
+    .select({ id: workouts.id })
+    .from(workouts)
+    .where(and(eq(workouts.id, workoutId), eq(workouts.userId, userId)))
+    .limit(1)
+  if (!existing) return null
+
+  const [maxRow] = await db
+    .select({ sortOrder: exercises.sortOrder })
+    .from(exercises)
+    .where(and(eq(exercises.workoutId, workoutId), eq(exercises.userId, userId)))
+    .orderBy(desc(exercises.sortOrder))
+    .limit(1)
+
+  await insertExerciseRows(userId, workoutId, [exercise], (maxRow?.sortOrder ?? -1) + 1)
+
+  await db
+    .update(workouts)
+    .set({ updatedAt: new Date() })
+    .where(and(eq(workouts.id, workoutId), eq(workouts.userId, userId)))
+
+  return getWorkoutDetail(userId, workoutId)
+}
+
+/** Re-finish a saved workout (resume flow): timestamps + replace exercises. */
+export async function completeSavedWorkout(
+  userId: string,
+  workoutId: string,
+  input: {
+    finishedAt: string
+    durationMs: number
+    exercises: WorkoutExercise[]
+  }
+): Promise<WorkoutSummary | null> {
+  if (!input.exercises.length) throw new Error('Add at least one exercise first')
+
+  const [existing] = await db
+    .select({ id: workouts.id })
+    .from(workouts)
+    .where(and(eq(workouts.id, workoutId), eq(workouts.userId, userId)))
+    .limit(1)
+  if (!existing) return null
+
+  const finishedAt = new Date(input.finishedAt)
+  if (Number.isNaN(finishedAt.getTime())) throw new Error('Invalid finish time')
+  const durationMs = Math.max(0, Math.round(Number(input.durationMs)))
+  if (Number.isNaN(durationMs)) throw new Error('Invalid duration')
+
+  await db
+    .delete(exercises)
+    .where(and(eq(exercises.workoutId, workoutId), eq(exercises.userId, userId)))
+
+  await insertExerciseRows(userId, workoutId, input.exercises)
+
+  await db
+    .update(workouts)
+    .set({
+      finishedAt,
+      durationMs,
+      updatedAt: new Date()
+    })
+    .where(and(eq(workouts.id, workoutId), eq(workouts.userId, userId)))
+
+  return getWorkoutDetail(userId, workoutId)
 }
 
 export async function deleteWorkout(userId: string, workoutId: string): Promise<boolean> {

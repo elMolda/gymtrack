@@ -5,7 +5,7 @@
         <div class="summary-icon">
           <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
         </div>
-        <h2 class="title" style="font-size:26px">Workout Complete!</h2>
+        <h2 class="title" style="font-size:26px">{{ justSaved ? 'Workout saved' : 'Workout' }}</h2>
         <template v-if="pending && !workout">
           <div class="skel skel-line" style="width:58%;height:14px;margin:12px auto 0" />
         </template>
@@ -13,7 +13,7 @@
         <button
           type="button"
           class="date-edit"
-          :disabled="savingDate || savingExercise || !workout"
+          :disabled="savingDate || busy || !workout"
           @click="editDate"
         >
           <span>{{ dateLabel }}</span>
@@ -49,13 +49,13 @@
 
       <p class="section-title" style="margin-top:0">Exercises</p>
       <p class="edit-hint">Tap an exercise to edit weight, units, sets, or name</p>
-      <div style="margin-bottom:24px">
+      <div style="margin-bottom:16px">
         <button
           v-for="ex in workout?.exercises || []"
           :key="ex.id || ex.name"
           type="button"
           class="ex-item ex-item-btn"
-          :disabled="savingExercise || !ex.id"
+          :disabled="busy || !ex.id"
           @click="openExerciseEditor(ex)"
         >
           <div class="info">
@@ -71,21 +71,38 @@
         </button>
       </div>
 
+      <button class="snap-btn" type="button" :disabled="busy" @click="addViaCamera">
+        <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+        <span>Add exercise — snap equipment</span>
+      </button>
+      <button class="manual-btn" type="button" :disabled="busy" @click="addManually">
+        Add exercise manually
+      </button>
+
+      <button
+        class="btn btn-brand resume-btn"
+        type="button"
+        :disabled="busy"
+        @click="resumeWorkout"
+      >
+        {{ justSaved ? 'Not done? Resume workout' : 'Resume workout' }}
+      </button>
+
       <ExerciseEditor
         :open="Boolean(editingExercise)"
         :exercise="editingExercise"
-        :saving="savingExercise"
+        :saving="busy"
         @close="editingExercise = null"
         @save="saveEditedExercise"
         @remove="removeEditedExercise"
       />
 
-      <button class="btn-delete" type="button" :disabled="deleting" @click="removeWorkout">
+      <button class="btn-delete" type="button" :disabled="busy" @click="removeWorkout">
         {{ deleting ? 'Deleting…' : 'Delete this workout' }}
       </button>
       </template>
 
-      <button class="btn btn-brand" @click="navigateTo('/')">Back to Home</button>
+      <button class="btn btn-ghost home-btn" @click="navigateTo('/')">Back to Home</button>
     </div>
   </div>
 </template>
@@ -100,12 +117,16 @@ const route = useRoute()
 const { user } = useAppUser()
 const { toast } = useToast()
 const { askConfirm, askPrompt, askActions } = useAppDialog()
+const { load, save } = useActiveWorkout()
+const { setAppendWorkoutId } = useWorkoutTarget()
 const id = computed(() => String(route.params.id))
 const justSaved = computed(() => route.query.saved === '1')
 const deleting = ref(false)
 const savingDate = ref(false)
 const savingExercise = ref(false)
 const editingExercise = ref<WorkoutExercise | null>(null)
+const resuming = ref(false)
+const busy = computed(() => deleting.value || savingDate.value || savingExercise.value || resuming.value)
 
 const {
   data,
@@ -115,6 +136,10 @@ const {
 } = await useLazyFetch<{ workout: WorkoutSummary }>(() => `/api/workouts/${id.value}`, {
   // Don't throw out of setup on a transient fetch failure — keep the confirmation chrome.
   default: () => null
+})
+onMounted(() => {
+  setAppendWorkoutId(null)
+  refresh()
 })
 const workout = computed(() => data.value?.workout ?? null)
 const displayUnit = computed<WeightUnit>(() => user.value?.displayWeightUnit || 'kg')
@@ -141,6 +166,76 @@ function toDatetimeLocalValue(iso: string) {
   if (Number.isNaN(d.getTime())) return ''
   const pad = (n: number) => String(n).padStart(2, '0')
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+
+function beginAddExercise() {
+  if (!workout.value || busy.value) return false
+  setAppendWorkoutId(id.value)
+  return true
+}
+
+function addViaCamera() {
+  if (!beginAddExercise()) return
+  navigateTo('/workout/camera?mode=equipment')
+}
+
+function addManually() {
+  if (!beginAddExercise()) return
+  sessionStorage.setItem(
+    'gt_pending_exercise',
+    JSON.stringify({
+      photo: '',
+      name: 'Unknown Exercise',
+      weight: null,
+      weightUnit: 'kg',
+      hasWeight: true,
+      confidence: 0,
+      provider: 'manual',
+      manual: true
+    })
+  )
+  navigateTo('/workout/confirm')
+}
+
+async function resumeWorkout() {
+  if (!workout.value || resuming.value) return
+  const existing = load()
+  if (existing?.persistedId === workout.value.id) {
+    setAppendWorkoutId(null)
+    await navigateTo('/workout')
+    return
+  }
+  if (existing && existing.exercises.length && existing.persistedId !== workout.value.id) {
+    const ok = await askConfirm({
+      title: 'Replace active workout?',
+      message:
+        'You already have a workout in progress. Resuming this one replaces that session. Workouts already in history are not deleted.',
+      confirmLabel: 'Resume this one',
+      cancelLabel: 'Cancel',
+      danger: true
+    })
+    if (!ok) return
+  } else {
+    const ok = await askConfirm({
+      title: 'Resume workout?',
+      message: 'The timer continues from the duration already logged. Add more exercises, then tap Finish when you’re done.',
+      confirmLabel: 'Resume',
+      cancelLabel: 'Not now'
+    })
+    if (!ok) return
+  }
+
+  resuming.value = true
+  setAppendWorkoutId(null)
+  save({
+    startedAt: workout.value.startedAt,
+    exercises: workout.value.exercises,
+    persistedId: workout.value.id,
+    completedDurationMs: workout.value.durationMs || 0,
+    resumedAt: new Date().toISOString()
+  })
+  toast('Workout resumed')
+  await navigateTo('/workout')
 }
 
 async function patchExercise(exerciseId: string, body: Record<string, unknown>) {
@@ -486,5 +581,14 @@ async function removeWorkout() {
 }
 .btn-delete:disabled {
   opacity: 0.6;
+}
+.resume-btn {
+  margin-top: 16px;
+}
+.home-btn {
+  margin-top: 12px;
+}
+.snap-btn {
+  margin-top: 4px;
 }
 </style>

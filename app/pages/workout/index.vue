@@ -44,7 +44,7 @@
         @remove="removeEditedExercise"
       />
 
-      <button class="snap-btn" :disabled="finishing" @click="navigateTo('/workout/camera?mode=equipment')">
+      <button class="snap-btn" :disabled="finishing" @click="openCamera">
         <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
         <span>Snap Equipment to Add Exercise</span>
       </button>
@@ -56,12 +56,15 @@
 </template>
 
 <script setup lang="ts">
+import type { WorkoutExercise } from '#shared/types'
 import { formatExerciseMeta } from '#shared/types'
 import { formatWeight } from '#shared/units'
+import { activeWorkoutElapsedMs } from '~/composables/useActiveWorkout'
 
 const { toast } = useToast()
 const { askConfirm } = useAppDialog()
 const { workout, load, clear, updateExercise, removeExercise } = useActiveWorkout()
+const { setAppendWorkoutId } = useWorkoutTarget()
 
 const timer = ref('00:00')
 const finishing = ref(false)
@@ -70,16 +73,21 @@ let interval: ReturnType<typeof setInterval> | null = null
 
 const exercises = computed(() => workout.value?.exercises || [])
 
+function tick() {
+  const active = workout.value
+  if (!active) return
+  const secs = Math.floor(activeWorkoutElapsedMs(active) / 1000)
+  timer.value = `${String(Math.floor(secs / 60)).padStart(2, '0')}:${String(secs % 60).padStart(2, '0')}`
+}
+
 onMounted(() => {
   const active = load()
   if (!active) {
     navigateTo('/')
     return
   }
-  interval = setInterval(() => {
-    const secs = Math.floor((Date.now() - new Date(active.startedAt).getTime()) / 1000)
-    timer.value = `${String(Math.floor(secs / 60)).padStart(2, '0')}:${String(secs % 60).padStart(2, '0')}`
-  }, 1000)
+  tick()
+  interval = setInterval(tick, 1000)
 })
 
 onBeforeUnmount(() => {
@@ -87,6 +95,7 @@ onBeforeUnmount(() => {
 })
 
 function addManually() {
+  setAppendWorkoutId(null)
   sessionStorage.setItem(
     'gt_pending_exercise',
     JSON.stringify({
@@ -131,20 +140,28 @@ async function removeEditedExercise() {
   toast('Exercise removed')
 }
 
+function openCamera() {
+  setAppendWorkoutId(null)
+  navigateTo('/workout/camera?mode=equipment')
+}
+
 async function cancel() {
   if (finishing.value) return
+  const resumed = Boolean((workout.value || load())?.persistedId)
   if (exercises.value.length) {
     const ok = await askConfirm({
-      title: 'Cancel workout?',
-      message: 'Progress will be lost.',
-      confirmLabel: 'Cancel workout',
+      title: resumed ? 'Leave this workout?' : 'Cancel workout?',
+      message: resumed
+        ? 'New sets that aren’t saved yet will be lost. The workout already in your history stays as it was.'
+        : 'Progress will be lost.',
+      confirmLabel: resumed ? 'Leave' : 'Cancel workout',
       cancelLabel: 'Keep going',
       danger: true
     })
     if (!ok) return
   }
   clear()
-  navigateTo('/')
+  await navigateTo('/')
 }
 
 async function finish() {
@@ -155,9 +172,17 @@ async function finish() {
     return
   }
 
+  const ok = await askConfirm({
+    title: 'Finish workout?',
+    message: 'If this is a mistake, you can resume or add exercises from the next screen.',
+    confirmLabel: 'Finish',
+    cancelLabel: 'Keep going'
+  })
+  if (!ok) return
+
   finishing.value = true
   const finishedAt = new Date().toISOString()
-  const durationMs = Date.now() - new Date(active.startedAt).getTime()
+  const durationMs = activeWorkoutElapsedMs(active)
   // Never POST inline camera data-URLs — they can exceed Workers limits and reload the tab
   // mid-finish (active workout clears / home bounce, no summary).
   const payloadExercises = active.exercises.map((ex) => ({
@@ -167,15 +192,30 @@ async function finish() {
   }))
 
   try {
-    const { workout: saved } = await $fetch<{ workout: { id: string } }>('/api/workouts', {
-      method: 'POST',
-      body: {
-        startedAt: active.startedAt,
-        finishedAt,
-        durationMs,
-        exercises: payloadExercises
-      }
-    })
+    const saved = active.persistedId
+      ? (
+          await $fetch<{ workout: { id: string } }>(`/api/workouts/${active.persistedId}`, {
+            method: 'PATCH',
+            body: {
+              finish: {
+                finishedAt,
+                durationMs,
+                exercises: payloadExercises
+              }
+            }
+          })
+        ).workout
+      : (
+          await $fetch<{ workout: { id: string } }>('/api/workouts', {
+            method: 'POST',
+            body: {
+              startedAt: active.startedAt,
+              finishedAt,
+              durationMs,
+              exercises: payloadExercises
+            }
+          })
+        ).workout
     if (!saved?.id) {
       finishing.value = false
       toast('Workout saved but summary link was missing')

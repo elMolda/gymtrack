@@ -4,6 +4,21 @@ import { resolveExerciseKind } from '#shared/types'
 export type ActiveWorkout = {
   startedAt: string
   exercises: WorkoutExercise[]
+  /** Saved workout being continued after an accidental finish */
+  persistedId?: string
+  /** Duration already logged when the workout was finished */
+  completedDurationMs?: number
+  /** When the user resumed; timer = completedDurationMs + time since this */
+  resumedAt?: string
+}
+
+export function activeWorkoutElapsedMs(w: ActiveWorkout): number {
+  if (w.resumedAt && w.completedDurationMs != null) {
+    const extra = Date.now() - Date.parse(w.resumedAt)
+    return Math.max(0, w.completedDurationMs + (Number.isNaN(extra) ? 0 : extra))
+  }
+  const fromStart = Date.now() - Date.parse(w.startedAt)
+  return Math.max(0, Number.isNaN(fromStart) ? 0 : fromStart)
 }
 
 const KEY = 'gt_active_workout'
@@ -33,7 +48,11 @@ export function useActiveWorkout() {
       const parsed = JSON.parse(raw) as ActiveWorkout
       workout.value = {
         ...parsed,
-        exercises: (parsed.exercises || []).map(normalizeExercise)
+        exercises: (parsed.exercises || []).map(normalizeExercise),
+        persistedId: typeof parsed.persistedId === 'string' ? parsed.persistedId : undefined,
+        completedDurationMs:
+          typeof parsed.completedDurationMs === 'number' ? parsed.completedDurationMs : undefined,
+        resumedAt: typeof parsed.resumedAt === 'string' ? parsed.resumedAt : undefined
       }
       return workout.value
     } catch {

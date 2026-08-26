@@ -122,6 +122,13 @@ function readRuntimeConfig(event: H3Event | undefined, name: string): string | u
 export function getPrivateEnv(event: H3Event | undefined, name: string): string | undefined {
   const req = resolveEvent(event)
 
+  // `nuxt dev` + nitro-cloudflare-dev can inject remote Pages secrets. Local
+  // `.env.local` must win so the app talks to Docker Postgres, not Neon.
+  if (import.meta.dev) {
+    const fromProcess = nonEmpty(process.env[name]) || nonEmpty(process.env[`NUXT_${name}`])
+    if (fromProcess) return fromProcess
+  }
+
   if (req) {
     const fromPlatform = readCloudflareEnv(req, name)
     if (fromPlatform) return fromPlatform

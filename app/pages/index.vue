@@ -125,6 +125,7 @@ function startWorkout() {
     exercises: [] as WorkoutSummary['exercises']
   }
   sessionStorage.setItem('gt_active_workout', JSON.stringify(session))
+  sessionStorage.removeItem('gt_append_workout_id')
   navigateTo('/workout')
 }
 

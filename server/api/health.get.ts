@@ -50,12 +50,19 @@ export default defineEventHandler((event) => {
   const cfEnv = (event.context as { cloudflare?: { env?: Record<string, unknown> } }).cloudflare?.env
   const globalEnv = (globalThis as { __env__?: Record<string, unknown> }).__env__
 
+  const url = getPrivateEnv(event, 'DATABASE_URL') || ''
+  let database = 'unset'
+  if (url.includes('127.0.0.1') || url.includes('localhost')) database = 'local'
+  else if (url.includes('neon.tech')) database = 'neon'
+  else if (url) database = 'other'
+
   const ok = REQUIRED.every((key) => present[key])
   const ctx = event.context as { cloudflare?: { env?: unknown } }
   const req = (event as { req?: { runtime?: { cloudflare?: { env?: unknown } } } }).req
   setResponseStatus(event, ok ? 200 : 503)
   return {
     ok,
+    database,
     present,
     vision: resolveVisionLabel(event),
     visionProvider: getPrivateEnv(event, 'VISION_PROVIDER') || 'gemini',

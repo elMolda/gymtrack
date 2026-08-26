@@ -56,6 +56,7 @@ import { fetchErrorMessage, toJpegDataUrl } from '~/utils/image'
 const route = useRoute()
 const { toast } = useToast()
 const { askActions } = useAppDialog()
+const { returnPath } = useWorkoutTarget()
 
 const mode = computed(() => (route.query.mode === 'weight' ? 'weight' : 'equipment'))
 const emptyHint = computed(() => {
@@ -110,7 +111,7 @@ function stopCamera() {
 function close() {
   stopCamera()
   if (mode.value === 'weight') navigateTo('/workout/confirm')
-  else navigateTo('/workout')
+  else navigateTo(returnPath())
 }
 
 function openGallery() {
@@ -241,7 +242,7 @@ async function continueManually() {
     const pending = JSON.parse(sessionStorage.getItem('gt_pending_exercise') || '{}')
     if (!pending.name) {
       toast('Start from the equipment scan or add an exercise manually')
-      await navigateTo('/workout')
+      await navigateTo(returnPath())
       return
     }
     // Leave weight null so confirm shows the weight card with manual edit

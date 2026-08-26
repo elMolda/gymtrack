@@ -1,7 +1,7 @@
 <template>
   <div class="screen active">
     <div class="topbar-row">
-      <button class="btn-icon" @click="navigateTo('/workout')">
+      <button class="btn-icon" @click="navigateTo(returnPath())">
         <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/></svg>
       </button>
       <h2 class="title">{{ pending?.manual || pending?.provider === 'manual' ? 'Log Exercise' : 'Confirm Detection' }}</h2>
@@ -104,14 +104,8 @@
     </div>
 
     <div class="sticky-foot">
-      <button class="btn btn-brand" :disabled="needsWeightPhoto ? false : !canConfirm" @click="confirm">
-        {{
-          needsWeightPhoto
-            ? 'Enter Weight to Continue'
-            : isCardio
-              ? 'Confirm & Log Session'
-              : 'Confirm & Log Sets'
-        }}
+      <button class="btn btn-brand" :disabled="saving || (needsWeightPhoto ? false : !canConfirm)" @click="confirm">
+        {{ confirmLabel }}
       </button>
     </div>
 
@@ -144,6 +138,7 @@ const route = useRoute()
 const { toast } = useToast()
 const { askPrompt } = useAppDialog()
 const { addExercise, load } = useActiveWorkout()
+const { getAppendWorkoutId, returnPath } = useWorkoutTarget()
 
 const pending = ref<Pending | null>(null)
 const hint = ref<LastExerciseHint | null>(null)
@@ -153,6 +148,7 @@ const pickerQuery = ref('')
 const cardioMinutes = ref(20)
 const cardioSeconds = ref(0)
 const cardioLevel = ref(5)
+const saving = ref(false)
 
 const isCardio = computed(() =>
   pending.value
@@ -171,6 +167,12 @@ const canConfirm = computed(() => {
   if (!canLog.value) return false
   if (isCardio.value) return cardioDurationSec.value > 0
   return sets.value.some((s) => s.reps > 0)
+})
+const confirmLabel = computed(() => {
+  if (saving.value) return 'Saving…'
+  if (needsWeightPhoto.value) return 'Enter Weight to Continue'
+  if (isCardio.value) return 'Confirm & Log Session'
+  return 'Confirm & Log Sets'
 })
 
 function isUnknownName(name: string) {
@@ -193,13 +195,13 @@ function applyHint(next: LastExerciseHint | null) {
 }
 
 onMounted(async () => {
-  if (!load()) {
+  if (!load() && !getAppendWorkoutId()) {
     await navigateTo('/')
     return
   }
   const raw = sessionStorage.getItem('gt_pending_exercise')
   if (!raw) {
-    await navigateTo('/workout')
+    await navigateTo(returnPath())
     return
   }
   const parsed = JSON.parse(raw) as Pending
@@ -288,21 +290,22 @@ async function editWeight() {
   }
 }
 
-function confirm() {
-  if (!pending.value) return
+async function confirm() {
+  if (!pending.value || saving.value) return
   if (needsWeightPhoto.value) {
     editWeight()
     return
   }
 
   const kind = resolveExerciseKind(pending.value.name, pending.value.hasWeight)
+  let exercise: Parameters<typeof addExercise>[0] | null = null
 
   if (kind === 'cardio') {
     if (cardioDurationSec.value <= 0) {
       toast('Enter a session time')
       return
     }
-    addExercise({
+    exercise = {
       name: pending.value.name,
       kind: 'cardio',
       weight: 0,
@@ -312,14 +315,14 @@ function confirm() {
       photoUrl: pending.value.photo,
       sortOrder: 0,
       sets: []
-    })
+    }
   } else {
     const validSets = sets.value.filter((s) => s.reps > 0)
     if (!validSets.length) {
       toast('Add at least one set')
       return
     }
-    addExercise({
+    exercise = {
       name: pending.value.name,
       kind: 'strength',
       weight: pending.value.weight ?? 0,
@@ -329,12 +332,37 @@ function confirm() {
       photoUrl: pending.value.photo,
       sortOrder: 0,
       sets: validSets.map((s, i) => ({ reps: s.reps, sortOrder: i }))
-    })
+    }
   }
 
+  const appendId = getAppendWorkoutId()
+  if (appendId) {
+    const payload = {
+      ...exercise,
+      photoUrl:
+        typeof exercise.photoUrl === 'string' && exercise.photoUrl.startsWith('data:')
+          ? null
+          : exercise.photoUrl
+    }
+    saving.value = true
+    try {
+      await $fetch(`/api/workouts/${appendId}/exercises`, { method: 'POST', body: payload })
+    } catch (e: unknown) {
+      saving.value = false
+      const err = e as { data?: { statusMessage?: string }; statusMessage?: string; message?: string }
+      toast(err.data?.statusMessage || err.statusMessage || err.message || 'Failed to add exercise')
+      return
+    }
+    sessionStorage.removeItem('gt_pending_exercise')
+    toast('Exercise added')
+    await navigateTo(`/workout/summary/${appendId}`)
+    return
+  }
+
+  addExercise(exercise)
   sessionStorage.removeItem('gt_pending_exercise')
   toast('Exercise logged!')
-  navigateTo('/workout')
+  await navigateTo('/workout')
 }
 </script>
 
